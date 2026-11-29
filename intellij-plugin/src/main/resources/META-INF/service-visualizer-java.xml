@@ -1,0 +1,5 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="io.github.octoosmo.service-visualizer">
+        <codeFacts implementation="io.github.octoosmo.servicevisualizer.JavaCodeFacts"/>
+    </extensions>
+</idea-plugin>

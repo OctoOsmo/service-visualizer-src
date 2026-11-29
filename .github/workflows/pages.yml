@@ -1,0 +1,69 @@
+# Checks the models and the viewer, builds the IntelliJ plugin and, on main, publishes GitHub Pages: the viewer with the
+# example model at /, the plugin repository for the IDE at /plugin (updatePlugins.xml, the zip and its page).
+name: Build and publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            reactflow-spike/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install
+        run: |
+          npm ci --no-audit --no-fund
+          (cd reactflow-spike && npm ci --no-audit --no-fund)
+      - name: Check the models
+        run: |
+          node --check public/app.js
+          npm run -s validate
+          for f in models/*.c4; do s=$(basename "$f" .c4); [ "$s" = specification ] || npm run -s lint-model -- "$s"; done
+      - name: Build the plugin
+        working-directory: intellij-plugin
+        run: ./gradlew --no-daemon test buildPlugin -PpluginVersion=0.1.${{ github.run_number }}
+      - name: Build the site
+        run: |
+          npm run -s build-site -- site
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          node scripts/plugin-repo.mjs intellij-plugin/build/distributions/*.zip site/plugin "https://$owner.github.io/${GITHUB_REPOSITORY#*/}/plugin"
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

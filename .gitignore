@@ -1,0 +1,10 @@
+node_modules/
+snapshots/
+.DS_Store
+site/
+sources/
+.diagram-cache/
+intellij-plugin/build/
+intellij-plugin/.gradle/
+intellij-plugin/.intellijPlatform/
+intellij-plugin/.kotlin/

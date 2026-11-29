@@ -1,0 +1,35 @@
+<idea-plugin>
+    <id>io.github.octoosmo.service-visualizer</id>
+    <name>Service Visualizer</name>
+    <vendor>OctoOsmo</vendor>
+    <description><![CDATA[
+    Shows the service diagram of the open project: where data comes from, where it goes and how it is processed, with
+    zoom from the overview down to the details of each component.<br>
+    Diagrams are the LikeC4 files in <code>docs/architecture/*.c4</code>; the <b>Service Diagram</b> tool window
+    redraws them as you edit, unsaved text included. Needs Node.js 18 or newer on the machine.<br>
+    Source paths open the code; the <b>Code Check</b> button lists what the IDE's analysis of the Java code finds that the
+    diagram misses, and <b>Update Diagram with Agent</b> has an AI agent (Claude Code, Copilot CLI, Codex or Junie) redo the diagram
+    (prompts in Settings | Tools | Service Visualizer).
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <!-- JCEF moved out of the core into this bundled plugin in 2026.1; older IDEs have it in the core. -->
+    <depends optional="true" config-file="service-visualizer-jcef.xml">com.intellij.modules.jcef</depends>
+
+    <!-- Code facts for Code Check; without Java support the check is off. -->
+    <depends optional="true" config-file="service-visualizer-java.xml">com.intellij.java</depends>
+
+    <extensionPoints>
+        <extensionPoint qualifiedName="io.github.octoosmo.service-visualizer.codeFacts"
+                        interface="io.github.octoosmo.servicevisualizer.CodeFactsProvider" dynamic="true"/>
+    </extensionPoints>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Service Diagram" anchor="bottom" secondary="true" icon="AllIcons.Toolwindows.ToolWindowHierarchy"
+                    factoryClass="io.github.octoosmo.servicevisualizer.DiagramToolWindowFactory"/>
+        <notificationGroup id="Service Visualizer" displayType="BALLOON"/>
+        <applicationService serviceImplementation="io.github.octoosmo.servicevisualizer.AgentSettings"/>
+        <applicationConfigurable parentId="tools" id="io.github.octoosmo.service-visualizer" displayName="Service Visualizer"
+                                 instance="io.github.octoosmo.servicevisualizer.AgentConfigurable"/>
+    </extensions>
+</idea-plugin>

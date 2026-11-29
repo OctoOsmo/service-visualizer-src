@@ -1,0 +1,53 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
+plugins {
+    id("org.jetbrains.kotlin.jvm") version "2.4.21"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
+}
+
+group = "io.github.octoosmo"
+version = providers.gradleProperty("pluginVersion").get()
+
+kotlin { jvmToolchain(21) }
+
+repositories {
+    mavenCentral()
+    intellijPlatform { defaultRepositories() }
+}
+
+dependencies {
+    intellijPlatform {
+        val local = providers.gradleProperty("ideaLocalPath").orNull
+        if (local != null) local(local) else intellijIdea(providers.gradleProperty("platformVersion"))
+        // JCEF is a bundled plugin since 2026.1 (part of the core before).
+        bundledPlugin("com.intellij.modules.jcef")
+        bundledPlugin("com.intellij.java")
+        testFramework(TestFrameworkType.Platform)
+    }
+    testImplementation("junit:junit:4.13.2")
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        ideaVersion { sinceBuild = "252" }
+    }
+    buildSearchableOptions = false
+}
+
+// The viewer and the converter come from the Node project one level up (scripts/build-plugin-assets.mjs).
+val assetsDir = layout.buildDirectory.dir("plugin-assets")
+val buildAssets by tasks.registering(Exec::class) {
+    val root = rootDir.parentFile
+    inputs.dir(root.resolve("reactflow-spike/src"))
+    inputs.dir(root.resolve("lib"))
+    inputs.dir(root.resolve("skill"))
+    inputs.file(root.resolve("models/specification.c4"))
+    inputs.files(root.resolve("scripts/plugin-convert.mjs"), root.resolve("scripts/lint-model.mjs"), root.resolve("scripts/build-plugin-assets.mjs"), root.resolve("reactflow-spike/index.html"))
+    outputs.dir(assetsDir)
+    workingDir = root
+    commandLine("node", "scripts/build-plugin-assets.mjs", assetsDir.get().dir("service-visualizer").asFile.absolutePath)
+}
+tasks.processResources { from(buildAssets) }
+
+// The sandbox IDE logs the viewer's requests (idea.log), handy to see what the embedded browser loads.
+tasks.runIde { jvmArgs("-Didea.log.debug.categories=#io.github.octoosmo.servicevisualizer", "-Dide.browser.jcef.debug.port=9229") }

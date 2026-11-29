@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<link rel="icon" href="data:,">
+<title>Service map</title>
+<style>
+  :root { --bg: #0b1120; --panel: rgba(15, 23, 42, 0.86); --line: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --flow: #38bdf8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none;
+         background-color: var(--bg); background-image: radial-gradient(circle, #1c2740 1.2px, transparent 1.3px); }
+  #map.dragging { cursor: grabbing; }
+  #map text { pointer-events: none; }
+  .glass { background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid #22304a;
+           border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+
+  #bar { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 3; display: flex; align-items: center; gap: 18px; padding: 10px 14px; }
+  #bar .titles { min-width: 0; }
+  #title { font-size: 17px; font-weight: 700; letter-spacing: 0.2px; white-space: nowrap; }
+  #subtitle { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  #titles { position: relative; padding-right: 22px; border-radius: 8px; }
+  #titles.pickable { cursor: pointer; }
+  #titles.pickable:hover #title { color: #fff; }
+  #caret { display: none; position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); 
+           transition: transform .15s, color .15s; }
+  #titles.pickable #caret { display: block; }
+  #titles.pickable:hover #caret { color: var(--text); }
+  #titles.open #caret { transform: translateY(-50%) rotate(180deg); }
+  #picker { position: absolute; top: 84px; left: 14px; z-index: 4; width: 340px; max-height: calc(100% - 180px); overflow: auto; padding: 6px;
+            opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .15s, transform .15s; }
+  #picker.open { opacity: 1; transform: none; pointer-events: auto; }
+  #picker a { display: block; padding: 9px 12px; border-radius: 9px; color: var(--text); text-decoration: none; }
+  #picker a:hover, #picker a.focus { background: #17233d; }
+  #picker a.current { background: #1b2a47; }
+  #picker .name { font-size: 14px; font-weight: 600; }
+  #picker .meta { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #picker .err .name { color: #f87171; }
+  #flows { display: flex; gap: 6px; flex-wrap: nowrap; flex: 1; min-width: 0; overflow: hidden; }
+  #flows button { flex: none; white-space: nowrap; }
+  #flows button[hidden] { display: none; }
+  #flows .more .muted { font-size: 12px; }
+  #flow-menu { position: absolute; top: 84px; z-index: 4; width: 320px; max-height: calc(100% - 180px); overflow: auto; padding: 6px;
+               opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .15s, transform .15s; }
+  #flow-menu.open { opacity: 1; transform: none; pointer-events: auto; }
+  #flow-menu input { width: 100%; box-sizing: border-box; margin-bottom: 4px; padding: 8px 12px; border-radius: 9px; border: 1px solid #263450;
+                     background: #0d1526; color: var(--text); font: inherit; font-size: 13px; outline: none; }
+  #flow-menu a { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 9px; color: var(--text); cursor: pointer; }
+  #flow-menu a[hidden] { display: none; }
+  #flow-menu a:hover { background: #17233d; }
+  #flow-menu a.active { background: color-mix(in srgb, var(--c) 18%, #111a2e); }
+  #flow-menu .name { flex: 1; font-size: 14px; }
+  #flow-menu .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .chip.flow { cursor: pointer; }
+  .chip.dead { --c: #f87171; }
+  .dead-note { color: #fecaca; background: #3a1620; border: 1px solid #7f1d1d; border-radius: 10px; padding: 8px 11px; }
+  #flows button.dead, #flow-menu a.dead .name { color: #fca5a5; }
+  #flows .x, #flow-menu .x { color: #f87171; font-weight: 700; margin-right: 5px; }
+  .node.dead .shape { stroke: #f87171; stroke-dasharray: 9 6; }
+  .chip.flow:hover { filter: brightness(1.25); }
+  .spacer { flex: 1; }
+  button { font: inherit; color: var(--text); background: #111a2e; border: 1px solid #263450; border-radius: 999px; padding: 6px 12px;
+           font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: background .15s, border-color .15s; }
+  button:hover { background: #17233d; border-color: #33466b; }
+  #flows button.active { background: color-mix(in srgb, var(--c, #38bdf8) 20%, #111a2e); border-color: #64748b; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .seg { display: inline-flex; background: #0d1526; border: 1px solid #263450; border-radius: 999px; padding: 3px; }
+  .seg button { border: 0; background: transparent; padding: 5px 12px; }
+  .seg button.active { background: #e2e8f0; color: #0b1120; font-weight: 600; }
+  .icon-btn { width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 17px; }
+
+  #panel { position: absolute; top: 84px; right: 14px; bottom: 76px; width: 366px; z-index: 3; padding: 18px 20px; overflow: auto;
+           transform: translateX(400px); opacity: 0; transition: transform .25s ease, opacity .25s ease; pointer-events: none; }
+  #panel.open { transform: none; opacity: 1; pointer-events: auto; }
+  #panel-close { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; padding: 0; justify-content: center; }
+  #panel .kind { font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
+  #panel h2 { font-size: 20px; margin: 4px 30px 4px 0; line-height: 1.25; }
+  #panel h3 { font-size: 11px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+  #panel p { font-size: 14px; line-height: 1.5; color: #cbd5e1; }
+  #panel .src { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #7dd3fc; }
+  #panel .muted, .muted { color: var(--muted); font-size: 13px; }
+  #panel ul { padding: 0; margin: 0; list-style: none; }
+  #panel ul.details li { position: relative; padding: 5px 0 5px 16px; font-size: 14px; line-height: 1.4; color: #cbd5e1; border-bottom: 1px solid #18233a; }
+  #panel ul.details li::before { content: ""; position: absolute; left: 2px; top: 12px; width: 5px; height: 5px; border-radius: 50%; background: #64748b; }
+  #panel ul.mono li { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  #panel ul.links li { padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: #0f172a; border: 1px solid #1e2a44; cursor: pointer; font-size: 14px; }
+  #panel ul.links li:hover { border-color: #3b4f78; }
+  #panel ol.steps { padding: 0; margin: 10px 0 0; list-style: none; counter-reset: step; }
+  #panel ol.steps li { position: relative; padding: 0 0 16px 40px; font-size: 14px; line-height: 1.5; color: #dbe4f0; counter-increment: step; }
+  #panel ol.steps li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%;
+                               background: color-mix(in srgb, var(--c) 22%, transparent); border: 1.5px solid var(--c); color: var(--c);
+                               font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  #panel ol.steps li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 28px; bottom: 2px; width: 1.5px; background: #26324a; }
+  .chip { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .8px; padding: 2px 7px; border-radius: 999px; margin-right: 4px;
+          color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 12%, transparent); vertical-align: 1px; }
+  .chip.auth { --c: #facc15; }
+
+  #legend { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 3; padding: 9px 14px; font-size: 12.5px; color: #cbd5e1;
+            display: flex; align-items: center; gap: 14px; }
+  #legend-toggle { all: unset; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; color: var(--muted); white-space: nowrap; }
+  #legend.collapsed { right: auto; }
+  #legend.collapsed #legend-body { display: none; }
+  #legend-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; flex: 1; }
+  #legend-body div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  #legend-body hr { border: 0; border-left: 1px solid #2c3a55; height: 20px; margin: 0 2px; }
+  #legend-body .hint { color: #64748b; margin-left: auto; }
+  .nsample { width: 46px; height: 18px; border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 14%, #0b1120); border-radius: 5px; display: inline-block; }
+  .nsample.queue { border-radius: 9px; }
+  .nsample.database { border-radius: 50% / 30%; }
+  .nsample.idp { border-style: dashed; }
+  .march { animation: march 1.1s linear infinite; }
+
+  #corner { position: absolute; right: 14px; bottom: 76px; z-index: 2; display: flex; align-items: flex-end; gap: 8px; }
+  body:has(#panel.open) #corner { right: 394px; }
+  #zoom { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+  #minimap { padding: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  #minimap-toggle { all: unset; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; color: var(--muted); padding: 2px 4px; }
+  #minimap-toggle:hover { color: var(--text); }
+  #minimap svg { display: block; cursor: pointer; touch-action: none; border-radius: 8px; background: var(--bg); }
+  #minimap.collapsed svg { display: none; }
+  #minimap .mn { transition: fill-opacity .3s; }
+  #minimap svg.flowing .mn { fill-opacity: 0.15; }
+  #minimap svg.flowing .mn.on { fill: var(--flow); fill-opacity: 1; }
+  #minimap .mini-flow { filter: drop-shadow(0 0 2px var(--flow)); }
+  #minimap .mini-flow path { fill: none; stroke: var(--flow); stroke-width: 3.5; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+  #minimap .veil { fill: rgba(2, 6, 23, 0.55); fill-rule: evenodd; }
+  #minimap .vp { fill: none; stroke: rgba(203, 213, 225, 0.45); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+  /* Map elements */
+  .halo { stroke: var(--flow); opacity: 0; transition: opacity .3s; }
+  .particle { fill: #fff; stroke: var(--flow); stroke-width: 3; paint-order: stroke; filter: drop-shadow(0 0 6px var(--flow)); }
+  /* Dimming uses inherited fill/stroke opacity, not group opacity: dozens of translucent groups plus the
+     marching-dash animation make Chrome drop whole elements on some frames at deep zoom (flicker). */
+  .el { transition: fill-opacity .3s, stroke-opacity .3s; }
+  .t-jms .main { animation: march 1.1s linear infinite; }
+  @keyframes march { to { stroke-dashoffset: -34; } }
+  #map.flowing .el:not(.on) { --dim: 0.1; }
+  #map.hovering .el:not(.rel):not(.box) { --dim: 0.22; }
+  #map.flowing .el:not(.on), #map.hovering .el:not(.rel):not(.box) { fill-opacity: var(--dim); stroke-opacity: var(--dim); }
+  #map.flowing .on .halo { opacity: 0.28; }
+  .node { cursor: pointer; }
+  .edge { cursor: pointer; }
+  .node:hover .shape { stroke-width: 3; }
+  .grp-cover { cursor: zoom-in; }
+  .grp { cursor: pointer; }
+  .sel .shape { stroke: #f8fafc !important; stroke-width: 3.5; }
+  .overlay { cursor: zoom-in; transition: opacity .25s; }
+</style>
+</head>
+<body>
+<svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+
+<div id="picker" class="glass" role="listbox"></div>
+<div id="flow-menu" class="glass" role="listbox"></div>
+<div id="bar" class="glass">
+  <div class="titles" id="titles"><div id="title">Loading…</div><div id="subtitle"></div><svg id="caret" width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <div id="flows"></div>
+  <div class="seg" title="Detail level (1, 2, 3)">
+    <button data-level="1">Overview</button><button data-level="2">Components</button><button data-level="3">Details</button>
+  </div>
+  <button id="fullscreen" class="icon-btn" title="Full screen (F)">⛶</button>
+</div>
+
+<aside id="panel" class="glass"><button id="panel-close" title="Close (Esc)">✕</button><div id="panel-body"></div></aside>
+
+<div id="legend" class="glass"><button id="legend-toggle" title="Show / hide legend">LEGEND</button><div id="legend-body"></div></div>
+<div id="corner">
+  <div id="minimap" class="glass"><button id="minimap-toggle" title="Show / hide the map (M)">MAP</button><svg id="minimap-svg"></svg></div>
+  <div id="zoom" class="glass"><button id="zoom-in" class="icon-btn" title="Zoom in (+)">+</button><button id="zoom-out" class="icon-btn" title="Zoom out (−)">−</button></div>
+</div>
+
+<script src="vendor/elk.bundled.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

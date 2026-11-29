@@ -1,0 +1,137 @@
+// Notation shared by all service diagrams.
+specification {
+  // Neighbours
+  element system {
+    notation 'External system'
+    style {
+      color secondary
+    }
+  }
+  element queue {
+    notation 'Message queue (ActiveMQ)'
+    style {
+      shape queue
+      color amber
+    }
+  }
+  element database {
+    notation 'Database'
+    style {
+      shape cylinder
+      color green
+    }
+  }
+  element idp {
+    notation 'Identity provider'
+    style {
+      shape rectangle
+      color red
+    }
+  }
+
+  // The service and its insides
+  element service {
+    notation 'Our service'
+    style {
+      color primary
+      size large
+    }
+  }
+  element module {
+    notation 'Module: a group of components'
+    style {
+      color muted
+      border dashed
+    }
+  }
+  element controller {
+    notation 'Inbound API (controller)'
+    style {
+      color sky
+    }
+  }
+  element listener {
+    notation 'Inbound message listener'
+    style {
+      color amber
+    }
+  }
+  element scheduler {
+    notation 'Scheduled jobs'
+    style {
+      color indigo
+    }
+  }
+  element component {
+    notation 'Business logic'
+    style {
+      color blue
+    }
+  }
+  element processor {
+    notation 'Processing step'
+    style {
+      color blue
+    }
+  }
+  element sender {
+    notation 'Outbound message sender'
+    style {
+      color amber
+    }
+  }
+  element client {
+    notation 'Outbound client'
+    style {
+      color sky
+    }
+  }
+  element repository {
+    notation 'Data access'
+    style {
+      color green
+    }
+  }
+
+  // How things talk
+  relationship http {
+    notation 'HTTP'
+    technology 'HTTP'
+    line solid
+    color sky
+  }
+  relationship jms {
+    notation 'JMS message (also queues inside the service)'
+    technology 'JMS'
+    line dashed
+    color amber
+  }
+  relationship sql {
+    notation 'SQL'
+    technology 'JDBC'
+    line solid
+    color green
+  }
+  relationship call {
+    notation 'In-process call'
+    line dotted
+    color gray
+  }
+  relationship schedule {
+    notation 'Timer'
+    line dotted
+    color indigo
+  }
+  relationship auth {
+    notation 'Authentication'
+    line dashed
+    color red
+  }
+
+  tag dead {
+    color gray
+  }
+  tag authenticated {
+    color red
+  }
+}

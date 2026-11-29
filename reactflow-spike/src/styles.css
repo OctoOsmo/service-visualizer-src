@@ -1,0 +1,177 @@
+:root { --bg: #0b1120; --panel: rgba(15, 23, 42, 0.86); --text: #e2e8f0; --muted: #94a3b8; }
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+.error { padding: 40px; color: #fca5a5; white-space: pre-wrap; }
+.reload-error.glass { position: absolute; left: 50%; top: calc(var(--bar-bottom, 72px) + 14px); transform: translateX(-50%); z-index: 30; max-width: min(900px, 90vw);
+  padding: 10px 14px; color: #fecaca; background: rgba(69, 10, 10, 0.94); border-color: #991b1b; font-size: 13px; white-space: pre-wrap;
+  max-height: 30vh; overflow: auto; }
+
+.app { position: absolute; inset: 0; --k: 1; --ov: 1; --ovt: 1; --flow: #38bdf8;
+  background-color: var(--bg); background-image: radial-gradient(circle, #1c2740 1.2px, transparent 1.3px); }
+.react-flow { --xy-background-color: transparent; background: transparent; }
+.react-flow__pane { cursor: grab; }
+.react-flow__pane.dragging { cursor: grabbing; }
+.react-flow__node { cursor: pointer; }
+.react-flow__handle.h { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
+.node-svg { display: block; overflow: visible; }
+.node-svg text, .react-flow__edge text { pointer-events: none; user-select: none; }
+
+/* Map elements */
+.el { transition: opacity .3s; }
+.react-flow__node-box { cursor: default; }
+.react-flow__node-overlay { opacity: var(--ov); cursor: zoom-in; }
+.react-flow__node-cover { cursor: zoom-in; }
+[data-cover="off"] .react-flow__node-cover { pointer-events: none !important; visibility: hidden; }
+[data-ov="off"] .react-flow__node-overlay { pointer-events: none !important; }
+.ov-text { opacity: var(--ovt); }
+.react-flow__edge { cursor: pointer; }
+.react-flow__edge .hit { pointer-events: stroke; }
+.react-flow__edge .halo { stroke: var(--flow); stroke-width: calc(11px / var(--k)); opacity: 0; transition: opacity .3s; }
+.t-jms .main { animation: march 1.1s linear infinite; }
+@keyframes march { to { stroke-dashoffset: calc(-34 * var(--u, 1)); } }
+.march { animation: march 1.1s linear infinite; }
+.particle { r: clamp(1.5px, calc(4px / var(--k)), 12px); fill: #fff; stroke: var(--flow); stroke-width: calc(2.5px / var(--k)); paint-order: stroke;
+  filter: drop-shadow(0 0 6px var(--flow)); }
+.flowing .el:not(.on) { --dim: 0.1; }
+.hovering .el:not(.rel):not(.box) { --dim: 0.22; }
+/* HTML nodes fade as a whole; SVG edges dim through inherited fill/stroke opacity, because dozens of translucent
+   SVG groups plus the marching-dash animation make Chrome drop whole elements on some frames (flicker). */
+.flowing .react-flow__node.el:not(.on), .hovering .react-flow__node.el:not(.rel):not(.box) { opacity: var(--dim); }
+.react-flow__edge.el { transition: fill-opacity .3s, stroke-opacity .3s; }
+.flowing .react-flow__edge.el:not(.on), .hovering .react-flow__edge.el:not(.rel):not(.box) { fill-opacity: var(--dim); stroke-opacity: var(--dim); }
+.flowing .on .halo { opacity: 0.28; }
+.react-flow__node:hover .shape { stroke-width: 3; }
+.sel .shape { stroke: #f8fafc !important; stroke-width: 3.5; }
+
+/* Chrome */
+.glass { background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid #22304a;
+  border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+button { font: inherit; color: var(--text); background: #111a2e; border: 1px solid #263450; border-radius: 999px; padding: 6px 12px;
+  font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: background .15s, border-color .15s; }
+button:hover { background: #17233d; border-color: #33466b; }
+.icon-btn { width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 17px; }
+
+.bar { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 10; display: flex; align-items: center; gap: 18px; padding: 10px 14px; }
+.bar .titles { min-width: 0; }
+.title { font-size: 17px; font-weight: 700; letter-spacing: 0.2px; white-space: nowrap; }
+.subtitle { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.picker-wrap { min-width: 0; }
+.picker-wrap .titles { position: relative; padding-right: 22px; }
+.titles.pickable { cursor: pointer; }
+.titles.pickable:hover .title { color: #fff; }
+.caret { position: absolute; right: 0; top: 50%; transform: translateY(-50%); color: var(--muted); transition: transform .15s, color .15s; }
+.titles.pickable:hover .caret { color: var(--text); }
+.titles.open .caret { transform: translateY(-50%) rotate(180deg); }
+.picker { position: absolute; top: 70px; left: 0; z-index: 11; width: 340px; max-height: calc(100vh - 180px); overflow: auto; padding: 6px;
+  opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .15s, transform .15s; }
+.picker.open { opacity: 1; transform: none; pointer-events: auto; }
+.picker a { display: block; padding: 9px 12px; border-radius: 9px; color: var(--text); text-decoration: none; }
+.picker a:hover { background: #17233d; }
+.picker a.current { background: #1b2a47; }
+.picker .name { font-size: 14px; font-weight: 600; }
+.picker .meta { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker .err .name { color: #f87171; }
+.flows { display: flex; gap: 6px; flex-wrap: nowrap; flex: 1; min-width: 0; overflow: hidden; }
+.flows button { flex: none; white-space: nowrap; }
+.flows button[hidden] { display: none; }
+.flows .more .muted { font-size: 12px; }
+.flow-menu { position: fixed; top: 84px; z-index: 11; width: 320px; max-height: calc(100vh - 180px); overflow: auto; padding: 6px;
+  opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .15s, transform .15s; }
+.flow-menu.open { opacity: 1; transform: none; pointer-events: auto; }
+.flow-menu input { width: 100%; box-sizing: border-box; margin-bottom: 4px; padding: 8px 12px; border-radius: 9px; border: 1px solid #263450;
+  background: #0d1526; color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.flow-menu a { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 9px; color: var(--text); cursor: pointer; }
+.flow-menu a[hidden] { display: none; }
+.flow-menu a:hover { background: #17233d; }
+.flow-menu a.active { background: color-mix(in srgb, var(--c) 18%, #111a2e); }
+.flow-menu .name { flex: 1; font-size: 14px; }
+.flow-menu .meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.chip.flow { cursor: pointer; }
+.chip.dead { --c: #f87171; }
+.dead-note { color: #fecaca; background: #3a1620; border: 1px solid #7f1d1d; border-radius: 10px; padding: 8px 11px; }
+.flows button.dead, .flow-menu a.dead .name { color: #fca5a5; }
+.flows .x, .flow-menu .x { color: #f87171; font-weight: 700; margin-right: 5px; }
+.react-flow__node.dead .shape { stroke: #f87171; stroke-dasharray: 9 6; }
+.chip.flow:hover { filter: brightness(1.25); }
+.flows button.active { background: color-mix(in srgb, var(--c, #38bdf8) 20%, #111a2e); border-color: #64748b; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.seg { display: inline-flex; background: #0d1526; border: 1px solid #263450; border-radius: 999px; padding: 3px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; transition: background .2s, color .2s; }
+.seg button.active { background: #e2e8f0; color: #0b1120; font-weight: 600; }
+
+/* Chrome sizes SVG text glyphs for the zoom at layout and keeps them while the map's transform changes, so text laid
+   out before the overview fit came out the size of the old zoom; geometric precision keeps glyphs in step with the zoom. */
+.react-flow svg text { text-rendering: geometricPrecision; }
+.panel { position: absolute; top: 84px; right: 14px; bottom: var(--legend-clear, 76px); width: 366px; z-index: 10; padding: 18px 20px; overflow: hidden auto;
+  transform: translateX(400px); opacity: 0; transition: transform .25s ease, opacity .25s ease; pointer-events: none; }
+.panel.open { transform: none; opacity: 1; pointer-events: auto; }
+.panel-close { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; padding: 0; justify-content: center; }
+.panel .kind { font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
+.panel h2 { font-size: 20px; margin: 4px 30px 4px 0; line-height: 1.25; }
+.panel h3 { font-size: 11px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+.panel p { font-size: 14px; line-height: 1.5; color: #cbd5e1; }
+.panel .src { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #7dd3fc; overflow-wrap: anywhere; }
+.muted { color: var(--muted); font-size: 13px; }
+.panel ul { padding: 0; margin: 0; list-style: none; }
+.panel ul.details li { position: relative; padding: 5px 0 5px 16px; font-size: 14px; line-height: 1.4; color: #cbd5e1; border-bottom: 1px solid #18233a; }
+.panel ul.details li::before { content: ""; position: absolute; left: 2px; top: 12px; width: 5px; height: 5px; border-radius: 50%; background: #64748b; }
+.panel ul.mono li { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.panel ul.links li { padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: #0f172a; border: 1px solid #1e2a44; cursor: pointer; font-size: 14px; }
+.panel ul.links li:hover { border-color: #3b4f78; }
+.panel ul.links li.in-flow { border-color: color-mix(in srgb, var(--flow) 70%, transparent); box-shadow: inset 3px 0 0 var(--flow); }
+.panel ul.links li.off-flow { opacity: 0.45; }
+.chip.flow.current { color: #0b1120; background: var(--c); }
+.panel ol.steps { padding: 0; margin: 10px 0 0; list-style: none; counter-reset: step; }
+.panel ol.steps li { position: relative; padding: 0 0 16px 40px; font-size: 14px; line-height: 1.5; color: #dbe4f0; counter-increment: step; }
+.panel ol.steps li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 22%, transparent); border: 1.5px solid var(--c); color: var(--c);
+  font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+.panel ol.steps li:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 28px; bottom: 2px; width: 1.5px; background: #26324a; }
+.chip { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .8px; padding: 2px 7px; border-radius: 999px; margin-right: 4px;
+  color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 12%, transparent); vertical-align: 1px; }
+.chip.auth { --c: #facc15; }
+
+.legend { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 10; padding: 9px 14px; font-size: 12.5px; color: #cbd5e1;
+  display: flex; align-items: center; gap: 14px; }
+.legend-toggle { all: unset; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; color: var(--muted); white-space: nowrap; }
+.legend.collapsed { right: auto; }
+.legend-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; flex: 1; }
+.legend-body div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.legend-body hr { border: 0; border-left: 1px solid #2c3a55; height: 20px; margin: 0 2px; }
+.legend-body .hint { color: #64748b; margin-left: auto; }
+.nsample { width: 46px; height: 18px; border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 14%, #0b1120); border-radius: 5px; display: inline-block; }
+.nsample.queue { border-radius: 9px; }
+.nsample.database { border-radius: 50% / 30%; }
+.nsample.idp { border-style: dashed; }
+
+.corner { position: absolute; right: 14px; z-index: 9; display: flex; align-items: flex-end; gap: 8px; transition: right .25s ease; }
+.panel-open .corner { right: 394px; }
+.zoom { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.minimap { padding: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.minimap-toggle { all: unset; cursor: pointer; font-size: 11px; font-weight: 700; letter-spacing: 1.3px; color: var(--muted); padding: 2px 4px; }
+.minimap-toggle:hover { color: var(--text); }
+.minimap .react-flow__minimap { border-radius: 8px; overflow: hidden; }
+
+/* Narrow windows (e.g. an IDE tool window): the bar wraps, the side panel and menus span the width and start below the bar. */
+@media (max-width: 720px) {
+  .bar { flex-wrap: wrap; gap: 8px 10px; padding: 8px 10px; }
+  .bar .picker-wrap { order: 0; flex: 1 1 calc(100% - 50px); }
+  .bar > .icon-btn { order: 1; }
+  .bar .seg { order: 2; }
+  .bar .flows { order: 3; flex: 1 1 140px; }
+  .seg button { padding: 4px 9px; font-size: 12.5px; }
+  .panel, .flow-menu { top: calc(var(--bar-bottom, 70px) + 10px); }
+  .panel { left: 14px; width: auto; transform: translateY(16px); }
+  .panel.open { transform: none; }
+  .flow-menu { max-height: calc(100vh - var(--bar-bottom, 70px) - 100px); max-width: calc(100vw - 28px); }
+  .panel-open .corner { display: none; }
+  .legend-body .hint { display: none; }
+}
+
+/* Inside the IntelliJ plugin: the IDE toolbar replaces the bar, the legend / map / zoom buttons. */
+.ide .panel, .ide .flow-menu { top: 14px; }
+.ide .legend.collapsed, .ide .minimap.collapsed { display: none; }
+.ide .legend .legend-body .hint { display: none; }
+.ide .panel .src a { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ide .panel .src a:hover { color: #bae6fd; text-decoration-style: solid; }

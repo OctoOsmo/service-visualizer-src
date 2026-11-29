@@ -1,0 +1,447 @@
+// order-service: where data comes from, how it is processed, where it goes.
+//
+// A made-up example: the order service of an online bookshop. The web shop places orders, a payment provider takes the
+// money, the warehouse ships the books and the customer gets emails along the way. It is the reference model the
+// service-diagram skills follow.
+//
+// Conventions read by the viewer:
+//   technology          caption under the name
+//   summary             one-line subtitle (service, modules and components)
+//   description         first paragraph is the text, '- ' lines are the detail list
+//   #authenticated      the call carries a token (lock badge)
+//   #dead               code nothing reaches (grey)
+//   metadata source     where the element lives in the code (go to code)
+//   dynamic views       flows; step notes add detail to the step
+
+model {
+
+  // ── Neighbours ─────────────────────────────────────────────
+
+  shop = system 'Web shop' {
+    technology 'React · BFF'
+    description '''
+      The customer-facing shop. Places orders and shows their status.
+      - POST /api/orders when the customer checks out
+      - GET /api/orders/{id} on the order page
+    '''
+  }
+
+  payments = system 'Payment provider' {
+    technology 'REST · webhooks'
+    description '''
+      Takes card payments for the shop.
+      - Gets a payment intent per order
+      - Calls back POST /api/payments/callback when the payment succeeds or fails
+      - Signs callbacks with an HMAC header
+    '''
+  }
+
+  warehouse = system 'Warehouse system' {
+    technology 'Java · Spring'
+    description '''
+      Picks, packs and ships the books.
+      - Consumes orders.ready
+      - Publishes orders.shipped with the tracking number
+    '''
+  }
+
+  mail = system 'Email service' {
+    technology 'REST'
+    description '''
+      Sends the transactional emails.
+      - POST /v1/messages with a template id
+    '''
+  }
+
+  monitoring = system 'Monitoring' {
+    technology 'Prometheus · load balancer'
+    description '''
+      Platform checks of every instance.
+      - GET /actuator/health from the load balancer
+      - Prometheus scrapes /actuator/prometheus
+    '''
+  }
+
+  legacyErp = system 'Legacy ERP' {
+    #dead
+    technology 'SOAP'
+    description '''
+      Used to get a copy of every order. Nothing calls it any more.
+      - ErpExportClient is still in the code, but no bean injects it since the warehouse took over invoicing
+    '''
+  }
+
+  qReady = queue 'orders.ready' {
+    technology 'ActiveMQ'
+    description '''
+      Paid orders for the warehouse, one OrderReady JSON message per order.
+      - Consumer: the warehouse system
+    '''
+  }
+
+  qShipped = queue 'orders.shipped' {
+    technology 'ActiveMQ'
+    description '''
+      Shipment notices from the warehouse.
+      - After 5 redeliveries → DLQ.orders.shipped
+    '''
+  }
+
+  db = database 'Orders database' {
+    technology 'PostgreSQL'
+    description '''
+      Owned by this service.
+      - orders, order_items, payments, outbox
+      - Flyway migrations in db/migration
+    '''
+  }
+
+  keycloak = idp 'Keycloak' {
+    technology 'OpenID Connect'
+    description '''
+      Checks the shop's calls and issues tokens for outbound calls.
+      - Inbound: JWT, audience order-service, role orders:write
+      - Outbound: client-credentials token, cached until 1 min before expiry
+    '''
+  }
+
+  // ── The service ────────────────────────────────────────────
+
+  orders = service 'order-service' {
+    technology 'Java 21 · Spring Boot 3'
+    summary 'Orders → payment → shipping'
+    description '''
+      Takes orders from the web shop, collects the payment and hands paid orders to the warehouse; tells the customer at each step.
+      - Two instances behind the load balancer
+      - /api/** needs a Keycloak JWT except the payment callback, which is checked by its signature
+      - Errors as RFC 7807 problem details
+    '''
+
+    // 1 ── Order intake
+    intake = module 'Order intake' {
+      summary 'Checkout → priced order → payment started'
+      description 'Accepts the order from the shop, prices it and starts the payment.'
+
+      orderApi = controller 'Order API' {
+        summary 'POST /orders · GET /orders/{id}'
+        description '''
+          The order endpoints of OrderController (/api/orders).
+          - POST → 201 with the order id and the payment link
+          - GET /{id}: the order with its status
+          - GET /{id}/invoice: 404 until the order is shipped
+        '''
+        metadata {
+          source 'web/OrderController.java'
+        }
+      }
+
+      orderSvc = component 'Order service' {
+        summary 'Create · look up · cancel'
+        description '''
+          The order life cycle: NEW → PAID → READY → SHIPPED, or CANCELLED.
+          - One transaction per change; status changes go to the outbox
+        '''
+        metadata {
+          source 'order/OrderService.java'
+        }
+      }
+
+      pricing = processor 'Pricing' {
+        summary 'Items → totals, tax, shipping'
+        description '''
+          Prices the basket again on the server; never trusts the shop's totals.
+          - VAT by delivery country
+          - Free shipping above the threshold in application.yml
+        '''
+        metadata {
+          source 'order/PricingCalculator.java'
+        }
+      }
+    }
+
+    // 2 ── Payment
+    payment = module 'Payment' {
+      summary 'Payment intent → callback → order paid'
+      description 'Talks to the payment provider and marks orders paid or failed.'
+
+      paymentClient = client 'Payment client' {
+        summary 'POST /v1/payment-intents'
+        description '''
+          Creates the payment intent of an order.
+          - 3 tries with back-off; timeout 5 s
+        '''
+        metadata {
+          source 'client/payment/PaymentClient.java'
+        }
+      }
+
+      callbackApi = controller 'Payment callback' {
+        summary 'POST /payments/callback'
+        description '''
+          The provider's webhook.
+          - Rejects a bad HMAC signature with 401
+          - Idempotent: a repeated callback answers 200 and changes nothing
+        '''
+        metadata {
+          source 'web/PaymentCallbackController.java'
+        }
+      }
+
+      paymentSvc = component 'Payment service' {
+        summary 'Paid · failed · refunded'
+        description '''
+          Records the payment and moves the order on.
+          - Failed → order CANCELLED and an email to the customer
+        '''
+        metadata {
+          source 'payment/PaymentService.java'
+        }
+      }
+    }
+
+    // 3 ── Fulfilment
+    fulfilment = module 'Fulfilment' {
+      summary 'Paid order → warehouse → shipped → email'
+      description 'Hands paid orders to the warehouse, follows them until shipped and emails the customer.'
+
+      outboxRelay = scheduler 'Outbox relay' {
+        summary 'Every 2 s: send new events'
+        description '''
+          Reads the outbox and sends each event once.
+          - ShedLock: one instance at a time
+        '''
+        metadata {
+          source 'outbox/OutboxRelay.java'
+        }
+      }
+
+      readySender = sender 'Order ready sender' {
+        summary 'OrderReady → orders.ready'
+        description '''
+          Puts the paid order as JSON on the broker.
+        '''
+        metadata {
+          source 'messaging/OrderReadySender.java'
+        }
+      }
+
+      shippedListener = listener 'Shipped listener' {
+        summary 'orders.shipped → order shipped'
+        description '''
+          Reads the warehouse's shipment notices.
+          - Unknown order id → logged and dropped
+        '''
+        metadata {
+          source 'messaging/ShippedListener.java'
+        }
+      }
+
+      notifier = client 'Email client' {
+        summary 'POST /v1/messages'
+        description '''
+          Sends the order emails: confirmed, payment failed, shipped.
+        '''
+        metadata {
+          source 'client/mail/EmailClient.java'
+        }
+      }
+
+      erpExport = client 'ERP export client' {
+        #dead
+        summary 'SOAP order copy'
+        description '''
+          No bean injects it since invoicing moved to the warehouse; kept until the ERP is switched off.
+        '''
+        metadata {
+          source 'client/erp/ErpExportClient.java'
+        }
+      }
+    }
+
+    // 4 ── Platform
+    platform = module 'Platform' {
+      summary 'Data access, housekeeping and ops endpoints'
+      description 'Shared plumbing: the repositories, the cleanup job and the actuator endpoints.'
+
+      repos = repository 'Repositories' {
+        summary 'Spring Data JPA'
+        description '''
+          Data access for orders, items, payments and the outbox.
+        '''
+        metadata {
+          source 'repository/'
+        }
+      }
+
+      cleanup = scheduler 'Unpaid order cleanup' {
+        summary 'Hourly: cancel unpaid orders'
+        description '''
+          Cancels orders still NEW after 24 hours.
+        '''
+        metadata {
+          source 'order/UnpaidOrderCleanup.java'
+        }
+      }
+
+      opsApi = controller 'Actuator' {
+        summary 'health · metrics'
+        description '''
+          Spring Boot actuator on the management port, no auth.
+        '''
+        metadata {
+          source 'config/ActuatorConfig.java'
+        }
+      }
+    }
+  }
+
+  // ── Relationships: neighbours ──────────────────────────────
+
+  qReady -[jms]-> warehouse 'OrderReady'
+  warehouse -[jms]-> qShipped 'OrderShipped'
+
+  // ── Relationships: in ──────────────────────────────────────
+
+  keycloak -[auth]-> orders 'JWT check (JWKS keys)'
+  shop -[http]-> orders.intake.orderApi 'POST · GET /api/orders' {
+    #authenticated
+  }
+  payments -[http]-> orders.payment.callbackApi 'POST /api/payments/callback'
+  qShipped -[jms]-> orders.fulfilment.shippedListener 'OrderShipped'
+  monitoring -[http]-> orders.platform.opsApi 'GET /actuator/health · prometheus'
+
+  // ── Relationships: inside ──────────────────────────────────
+
+  orders.intake.orderApi -[call]-> orders.intake.orderSvc 'create · look up'
+  orders.intake.orderSvc -[call]-> orders.intake.pricing 'price the basket'
+  orders.intake.orderSvc -[call]-> orders.payment.paymentClient 'start payment'
+  orders.intake.orderSvc -[call]-> orders.platform.repos 'order · items · outbox'
+  orders.payment.callbackApi -[call]-> orders.payment.paymentSvc 'payment result'
+  orders.payment.paymentSvc -[call]-> orders.intake.orderSvc 'mark paid · cancel'
+  orders.payment.paymentSvc -[call]-> orders.platform.repos 'payment'
+  orders.fulfilment.outboxRelay -[schedule]-> orders.platform.repos 'read and mark sent'
+  orders.fulfilment.outboxRelay -[call]-> orders.fulfilment.readySender 'OrderReady'
+  orders.fulfilment.outboxRelay -[call]-> orders.fulfilment.notifier 'order emails'
+  orders.fulfilment.shippedListener -[call]-> orders.intake.orderSvc 'mark shipped'
+  orders.platform.cleanup -[schedule]-> orders.intake.orderSvc 'cancel unpaid'
+
+  // ── Relationships: out ─────────────────────────────────────
+
+  orders -[auth]-> keycloak 'client-credentials token'
+  orders.payment.paymentClient -[http]-> payments 'POST /v1/payment-intents' {
+    #authenticated
+  }
+  orders.fulfilment.readySender -[jms]-> qReady 'OrderReady'
+  orders.fulfilment.notifier -[http]-> mail 'POST /v1/messages' {
+    #authenticated
+  }
+  orders.platform.repos -[sql]-> db 'JPA · Flyway'
+  orders.fulfilment.erpExport -[http]-> legacyErp 'SOAP CreateOrder' {
+    #dead
+    description 'No bean injects ErpExportClient since invoicing moved to the warehouse.'
+  }
+}
+
+views {
+  view index {
+    title 'order-service · overview'
+    include *
+    autoLayout LeftRight
+  }
+
+  view internals of orders {
+    title 'order-service · components'
+    include *
+    autoLayout LeftRight
+  }
+
+  // ── Flows, most important first ────────────────────────────
+
+  dynamic view placeOrder {
+    title 'Place an order'
+    description 'The customer checks out: the order is priced, saved and the payment started.'
+    shop -> orders.intake.orderApi 'The shop posts the basket to /api/orders.'
+    orders.intake.orderApi -> orders.intake.orderSvc 'The order service creates the order.'
+    orders.intake.orderSvc -> orders.intake.pricing 'Price the basket again on the server.'
+    orders.intake.orderSvc <- orders.intake.pricing 'Totals, tax and shipping come back.'
+    orders.intake.orderSvc -> orders.platform.repos 'Save the order NEW with its items.'
+    orders.platform.repos -> db 'Written to the orders database.'
+    orders.intake.orderSvc -> orders.payment.paymentClient 'Start the payment.'
+    orders.payment.paymentClient -> payments 'POST /v1/payment-intents.' {
+      notes '3 tries with back-off; still failing → 503 to the shop, the order stays NEW.'
+    }
+    orders.intake.orderSvc <- orders.payment.paymentClient 'The payment link comes back.'
+    shop <- orders.intake.orderApi '201 with the order id and the payment link.'
+  }
+
+  dynamic view paymentCallback {
+    title 'Payment confirmed'
+    description 'The payment provider confirms the payment; the order becomes PAID and an OrderReady event waits in the outbox.'
+    payments -> orders.payment.callbackApi 'POST /api/payments/callback.' {
+      notes 'A bad HMAC signature → 401.'
+    }
+    orders.payment.callbackApi -> orders.payment.paymentSvc 'Record the payment result.'
+    orders.payment.paymentSvc -> orders.platform.repos 'Save the payment.'
+    orders.platform.repos -> db 'Written to the orders database.'
+    orders.payment.paymentSvc -> orders.intake.orderSvc 'Mark the order paid.' {
+      notes 'Failed payment → CANCELLED and a payment-failed email instead.'
+    }
+    orders.intake.orderSvc -> orders.platform.repos 'Order PAID; OrderReady and an email into the outbox.'
+    orders.platform.repos -> db 'Written in the same transaction.'
+    payments <- orders.payment.callbackApi '200; a repeated callback changes nothing.'
+  }
+
+  dynamic view orderToWarehouse {
+    title 'Paid order → warehouse'
+    description 'The outbox relay sends the OrderReady event to the warehouse and the confirmation email to the customer.'
+    orders.fulfilment.outboxRelay -> orders.platform.repos 'Every 2 s, read the unsent outbox events.'
+    orders.platform.repos -> db 'Read from the orders database.'
+    orders.fulfilment.outboxRelay -> orders.fulfilment.readySender 'Send OrderReady.'
+    orders.fulfilment.readySender -> qReady 'JSON on orders.ready.'
+    qReady -> warehouse 'The warehouse takes the order.'
+    orders.fulfilment.outboxRelay -> orders.fulfilment.notifier 'Send the confirmation email.'
+    orders.fulfilment.notifier -> mail 'POST /v1/messages, template order-confirmed.'
+    orders.fulfilment.outboxRelay -> orders.platform.repos 'Mark the events sent.' {
+      notes 'A failed send stays in the outbox and is tried again on the next run.'
+    }
+  }
+
+  dynamic view orderShipped {
+    title 'Order shipped'
+    description 'The warehouse ships the order; the customer gets the tracking number.'
+    warehouse -> qShipped 'The warehouse publishes OrderShipped.'
+    qShipped -> orders.fulfilment.shippedListener 'The listener reads it.' {
+      notes 'DB error → redelivered 5 times, then DLQ.orders.shipped.'
+    }
+    orders.fulfilment.shippedListener -> orders.intake.orderSvc 'Mark the order shipped.'
+    orders.intake.orderSvc -> orders.platform.repos 'Order SHIPPED with the tracking number; email into the outbox.'
+    orders.platform.repos -> db 'Written to the orders database.'
+    orders.fulfilment.outboxRelay -> orders.fulfilment.notifier 'Next run: send the shipped email.'
+    orders.fulfilment.notifier -> mail 'POST /v1/messages, template order-shipped.'
+  }
+
+  dynamic view unpaidCleanup {
+    title 'Unpaid order cleanup'
+    description 'Orders nobody paid for are cancelled after a day.'
+    orders.platform.cleanup -> orders.intake.orderSvc 'Every hour, cancel orders NEW for 24 h.'
+    orders.intake.orderSvc -> orders.platform.repos 'Find them and set CANCELLED.'
+    orders.platform.repos -> db 'Read from and written to the orders database.'
+  }
+
+  dynamic view orderLookup {
+    title 'Order page'
+    description 'The shop shows an order and its status.'
+    shop -> orders.intake.orderApi 'GET /api/orders/{id}.'
+    orders.intake.orderApi -> orders.intake.orderSvc 'Look the order up.'
+    orders.intake.orderSvc -> orders.platform.repos 'Read the order and its items.'
+    orders.platform.repos -> db 'Read from the orders database.'
+    shop <- orders.intake.orderApi 'The order as JSON; unknown id → 404.'
+  }
+
+  dynamic view monitoringChecks {
+    title 'Health and metrics'
+    description 'The load balancer and Prometheus check every instance.'
+    monitoring -> orders.platform.opsApi 'GET /actuator/health and /actuator/prometheus.'
+    monitoring <- orders.platform.opsApi 'Status UP and the metrics come back.'
+  }
+}

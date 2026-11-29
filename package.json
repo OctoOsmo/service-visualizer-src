@@ -1,0 +1,27 @@
+{
+  "name": "service-visualizer",
+  "version": "1.0.0",
+  "description": "Zoomable map of how a service works",
+  "scripts": {
+    "start": "node serve.js",
+    "vendor": "cp node_modules/elkjs/lib/elk.bundled.js public/vendor/",
+    "validate": "likec4 validate ${MODELS_DIR:-models}",
+    "export": "node scripts/export-model.mjs",
+    "lint-model": "node scripts/lint-model.mjs",
+    "snapshot": "node scripts/snapshot.mjs",
+    "install-skill": "sh scripts/install-skill.sh",
+    "build-site": "cd reactflow-spike && VITE_MODELS=../models npx vite build --base ./ && cd .. && node scripts/build-site.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "elkjs": "^0.12.1",
+    "likec4": "^1.61.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "puppeteer-core": "^25.19.0"
+  }
+}

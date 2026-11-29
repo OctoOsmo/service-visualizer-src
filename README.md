@@ -80,10 +80,10 @@ The plugin also uses the IDE's code analysis (Java/Spring, when the Java plugin 
 |---|---|---|---|
 | IntelliJ IDEA 2025.2+ (JCEF; Java plugin for Code Check) | the plugin | *Help → About* | — |
 | Node.js 18+ (found on `PATH`, Homebrew, asdf, volta or nvm) | drawing the diagram | `node --version` | the tool window says Node is missing or too old |
-| Claude Code (`claude`), Copilot CLI (`copilot`), Codex (`codex`) or Junie (`junie`) | Update Diagram with Agent | `claude --version` / `copilot --version` / … | the wand says none is on the `PATH`; set the command in the settings |
-| service-diagram skills in `~/.<agent>/skills` (`.claude`, `.copilot`, `.codex`, `.junie`) | Update Diagram with Agent | `ls ~/.copilot/skills ~/.claude/skills` | the wand offers to install them; or *Install Skills* in the settings |
+| Claude Code (`claude`), Copilot CLI (`copilot`), Codex (`codex`) or Junie (`junie`) | Update with Agent | `claude --version` / `copilot --version` / … | the wand says none is on the `PATH`; set the command in the settings |
+| service-diagram skills in `~/.<agent>/skills` (`.claude`, `.copilot`, `.codex`, `.junie`) | Update with Agent | `ls ~/.copilot/skills ~/.claude/skills` | the wand offers to install them; or *Install Skills* in the settings |
 
-The plugin carries the skills and the tools they use (`models/specification.c4` and a bundled `lint-model`). *Install*
+The plugin carries the skills and the tools they use (`models/specification.c4`, the reference model and a bundled `lint-model`). *Install*
 (in the wand's warning, or *Install Skills* in *Settings | Tools | Service Visualizer*, which also shows the status)
 unpacks them into `~/.service-visualizer` and symlinks (on Windows copies) each skill into the skills folder of each agent you have
 (`~/.claude/skills`, `~/.copilot/skills`, `~/.codex/skills`, `~/.junie/skills`). Skills you already have from elsewhere (e.g. links into a checkout) are kept. Once installed, the

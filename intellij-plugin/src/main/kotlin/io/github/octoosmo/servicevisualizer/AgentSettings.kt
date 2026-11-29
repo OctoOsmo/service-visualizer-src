@@ -5,6 +5,9 @@ import com.intellij.openapi.components.SimplePersistentStateComponent
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.service
+import com.intellij.openapi.components.serviceIfCreated
+import com.intellij.openapi.project.ProjectManager
+import java.io.File
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.ui.SimpleListCellRenderer
@@ -43,7 +46,12 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
     /** Run Code Check again when the code changes (it always runs when a diagram changes). */
     var autoCheck: Boolean
         get() = state.autoCheck
-        set(value) { state.autoCheck = value }
+        set(value) {
+            val on = value && !state.autoCheck
+            state.autoCheck = value
+            // The code may have changed while it was off.
+            if (on) ProjectManager.getInstance().openProjects.forEach { it.serviceIfCreated<CodeCheckService>()?.schedule(0) }
+        }
 
     /** The agent's command when it is not on the PATH; blank: look it up. */
     fun path(cli: Agent.Cli): String = state.paths[cli.name].orEmpty()
@@ -97,6 +105,10 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
 
 /** Settings | Tools | Service Visualizer: the agent, its prompts, the diagram skills and Code Check. */
 class AgentConfigurable : BoundConfigurable("Service Visualizer") {
+    private fun notExecutable(path: String) = path.isNotBlank() && File(path.trim()).let { !it.isFile || !it.canExecute() }
+
+    private val NOT_EXECUTABLE = "Not an executable file; leave it blank to find the command on the PATH"
+
     override fun createPanel() = panel {
         val settings = AgentSettings.get()
         group("Diagram Agent") {
@@ -112,6 +124,8 @@ class AgentConfigurable : BoundConfigurable("Service Visualizer") {
                 row("${cli.title}:") {
                     textFieldWithBrowseButton(FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor().withTitle("${cli.title} Command"))
                         .bindText({ settings.path(cli) }, { settings.setPath(cli, it) })
+                        .validationOnInput { if (notExecutable(it.text)) error(NOT_EXECUTABLE) else null }
+                        .validationOnApply { if (notExecutable(it.text)) error(NOT_EXECUTABLE) else null }
                         .align(AlignX.FILL)
                         .applyToComponent { (textField as? JBTextField)?.emptyText?.text = Converter.findExecutable(cli.exe) ?: "${cli.exe}: not found" }
                 }

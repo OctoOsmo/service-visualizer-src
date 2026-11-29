@@ -112,7 +112,7 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
             override fun actionPerformed(e: AnActionEvent) =
                 BrowserUtil.browse(state?.let { diagrams.server.modelUrl(it.model) } ?: diagrams.server.base)
         },
-        object : DumbAwareAction("Settings…", "Service Visualizer settings: agent prompts and diagram skills", AllIcons.General.Settings) {
+        object : DumbAwareAction("Settings…", "Service Visualizer settings: agent, prompts, diagram skills and Code Check", AllIcons.General.Settings) {
             override fun actionPerformed(e: AnActionEvent) = ShowSettingsUtil.getInstance().showSettingsDialog(project, AgentConfigurable::class.java)
         },
     )
@@ -252,6 +252,8 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
      * badge when Code Check found differences, a spinner while the agent runs.
      */
     private inner class AgentAction : DumbAwareAction("Update with Agent", null, Icons.AGENT) {
+        private val agentWithBadge by lazy { IconManager.getInstance().withIconBadge(Icons.AGENT, JBUI.CurrentTheme.IconBadge.WARNING) }
+
         init {
             templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
         }
@@ -271,7 +273,7 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
             }
             p.icon = when {
                 busy -> AnimatedIcon.Default.INSTANCE
-                count > 0 -> IconManager.getInstance().withIconBadge(Icons.AGENT, JBUI.CurrentTheme.IconBadge.WARNING)
+                count > 0 -> agentWithBadge
                 else -> Icons.AGENT
             }
             p.description = when {

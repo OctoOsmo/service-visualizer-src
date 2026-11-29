@@ -8,7 +8,7 @@
     Diagrams are the LikeC4 files in <code>docs/architecture/*.c4</code>; the <b>Service Diagram</b> tool window
     redraws them as you edit, unsaved text included. Needs Node.js 18 or newer on the machine.<br>
     Source paths open the code; the <b>Code Check</b> button lists what the IDE's analysis of the Java code finds that the
-    diagram misses, and <b>Update Diagram with Agent</b> has an AI agent (Claude Code, Copilot CLI, Codex or Junie) redo the diagram
+    diagram misses, and <b>Update with Agent</b> has an AI agent (Claude Code, Copilot CLI, Codex or Junie) redo the diagram
     (prompts in Settings | Tools | Service Visualizer).
     ]]></description>
 

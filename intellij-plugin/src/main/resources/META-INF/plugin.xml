@@ -25,7 +25,7 @@
     </extensionPoints>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow id="Service Diagram" anchor="bottom" secondary="true" icon="AllIcons.Toolwindows.ToolWindowHierarchy"
+        <toolWindow id="Service Diagram" anchor="bottom" secondary="true" icon="/icons/serviceDiagram.svg"
                     factoryClass="io.github.octoosmo.servicevisualizer.DiagramToolWindowFactory"/>
         <notificationGroup id="Service Visualizer" displayType="BALLOON"/>
         <applicationService serviceImplementation="io.github.octoosmo.servicevisualizer.AgentSettings"/>

@@ -30,6 +30,7 @@ const readme = 'https://github.com/OctoOsmo/service-visualizer#intellij-plugin';
 mkdirSync(out, { recursive: true });
 copyFileSync(zip, join(out, file));
 copyFileSync(join(here, 'plugin-page/screenshot.png'), join(out, 'screenshot.png'));
+copyFileSync(join(here, '../intellij-plugin/src/main/resources/META-INF/pluginIcon.svg'), join(out, 'icon.svg'));
 writeFileSync(join(out, 'updatePlugins.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <plugins>
   <plugin id="${esc(id)}" url="${esc(`${url}/${file}`)}" version="${esc(version)}">
@@ -45,6 +46,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(name)} for IntelliJ IDEA</title>
+<link rel="icon" href="icon.svg">
 <style>
   :root { --bg: #0b1120; --panel: #111a2e; --line: #23304a; --text: #e2e8f0; --dim: #94a3b8; --accent: #60a5fa; --accent-bg: #1d4ed8; }
   * { box-sizing: border-box; }
@@ -53,7 +55,8 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
   code { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: #0b1325; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
-  h1 { font-size: 36px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; }
+  h1 { font-size: 36px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; display: flex; align-items: center; gap: 16px; }
+  h1 img { width: 56px; height: 56px; }
   h1 small { color: var(--dim); font-weight: 400; font-size: 22px; }
   h2 { font-size: 20px; margin: 48px 0 16px; }
   h3 { font-size: 16px; margin: 0 0 8px; }
@@ -83,7 +86,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
   footer { color: var(--dim); font-size: 13px; border-top: 1px solid var(--line); margin-top: 56px; padding-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; }
 </style>
 <main>
-  <h1>${esc(name)} <small>for IntelliJ IDEA</small></h1>
+  <h1><img src="icon.svg" alt="">${esc(name)} <small>for IntelliJ IDEA</small></h1>
   <div class="meta"><span class="pill">v${esc(version)}</span>built ${built} · ${esc(vendor ?? '')}</div>
   <p class="lead">${lead}</p>
   <div class="actions">

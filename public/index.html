@@ -143,6 +143,8 @@
   #map.hovering .el:not(.rel):not(.box) { --dim: 0.22; }
   #map.flowing .el:not(.on), #map.hovering .el:not(.rel):not(.box) { fill-opacity: var(--dim); stroke-opacity: var(--dim); }
   #map.flowing .on .halo { opacity: 0.28; }
+  #map.flowing .cn { fill: #475569; }
+  #map.flowing .cn.on { fill: var(--flow); font-weight: 700; }
   .node { cursor: pointer; }
   .edge { cursor: pointer; }
   .node:hover .shape { stroke-width: 3; }

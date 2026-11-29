@@ -502,8 +502,14 @@ async function start(model) {
   const innerNodesG = el('g', {}, layers.inner);
   const groupCovers = []; // drawn after the cards
   const coverEls = {};
-  // A module cover lights up with its components (flows, hover).
-  const markCovers = (cls, ids) => { for (const c of comps) if (c.group && ids.has(c.id)) coverEls[c.group]?.classList.add(cls); };
+  const coverNames = {}; // component id -> its line on the module cover
+  // A module cover lights up with its components (flows, hover); with a flow on, so do their names on it.
+  const markCovers = (cls, ids) => {
+    for (const c of comps) if (c.group && ids.has(c.id)) {
+      coverEls[c.group]?.classList.add(cls);
+      if (cls === 'on') coverNames[c.id]?.classList.add('on');
+    }
+  };
   for (const gr of groups) {
     const p = innerPos[gr.id];
     const g = el('g', { class: `el node grp${gr.dead ? ' dead' : ''}`, 'data-id': gr.id, transform: `translate(${p.x},${p.y})` }, innerGroupsG);
@@ -552,8 +558,12 @@ async function start(model) {
     if (ct) {
       ct.desc.forEach((t, k) => text(g, GROUP.pad, y + (k + 1) * lh, t, { size: bf, fill: '#cbd5e1' }));
       y += ct.desc.length * lh;
-      const per = Math.ceil(ct.names.length / ct.ncol);
-      ct.names.forEach((t, k) => text(g, GROUP.pad + Math.floor(k / per) * ct.colW, y + ((k % per) + 1) * lh, t, { size: bf, fill: '#7dd3fc' }));
+      const per = Math.ceil(ct.names.length / ct.ncol), members = compsOf(gr.id);
+      ct.names.forEach((t, k) => {
+        const n = text(g, GROUP.pad + Math.floor(k / per) * ct.colW, y + ((k % per) + 1) * lh, t, { size: bf, fill: '#7dd3fc' });
+        n.classList.add('cn');
+        coverNames[members[k].id] = n;
+      });
     }
     // Visible until the card titles inside reach a readable size.
     fade(g, F.title * s, 0, 0.001, { outLo: 11, outHi: 16 });

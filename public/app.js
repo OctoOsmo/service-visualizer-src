@@ -1087,9 +1087,12 @@ async function start(model) {
 
   const typeChip = l => `<span class="chip" style="--c:${TYPE[l.type].color}">${esc(l.type.toUpperCase())}</span>${l.auth ? `<span class="chip auth">${esc(idpOf(l).toUpperCase())}</span>` : ''}${l.dead ? '<span class="chip dead">UNUSED</span>' : ''}`;
   const deadNote = what => `<p class="dead-note">✕ Unused: this ${what} exists in the code but never runs. Candidate for deletion.</p>`;
-  const flowChip = f => `<span class="chip flow${f.dead ? ' dead' : ''}" data-flow="${esc(f.id)}" style="--c:${f.dead ? DEAD : f.color}">${f.dead ? '✕ ' : ''}${esc(f.label)}</span>`;
+  // With a flow on, what takes part in it stands out and the rest fades.
+  const flowLinks = () => (activeFlow ? links.filter(l => l.flows.includes(activeFlow)) : []);
+  const flowCls = on => (activeFlow ? ` class="${on ? 'in-flow' : 'off-flow'}"` : '');
+  const flowChip = f => `<span class="chip flow${f.dead ? ' dead' : ''}${f.id === activeFlow ? ' current' : ''}" data-flow="${esc(f.id)}" style="--c:${f.dead ? DEAD : f.color}">${f.dead ? '✕ ' : ''}${esc(f.label)}</span>`;
   const nameOf = id => (id === svc.id ? svc.label : nodeById[id]?.label || id);
-  const linkRow = (l, dir) => `<li data-goto="${esc(dir === 'out' ? l.to : l.from)}">${typeChip(l)} ${dir === 'out' ? '→' : '←'} <b>${esc(nameOf(dir === 'out' ? l.to : l.from))}</b>${l.label ? `<div class="muted">${esc(l.label)}</div>` : ''}</li>`;
+  const linkRow = (l, dir) => `<li${flowCls(l.flows.includes(activeFlow))} data-goto="${esc(dir === 'out' ? l.to : l.from)}">${typeChip(l)} ${dir === 'out' ? '→' : '←'} <b>${esc(nameOf(dir === 'out' ? l.to : l.from))}</b>${l.label ? `<div class="muted">${esc(l.label)}</div>` : ''}</li>`;
 
   // Flows through a set of nodes, as chips that switch the flow on.
   const flowChips = ids => {
@@ -1104,13 +1107,14 @@ async function start(model) {
     if (groupById[id]) {
       const gr = groupById[id], members = compsOf(id), ids = new Set(members.map(c => c.id));
       const ext = links.filter(l => ids.has(l.from) !== ids.has(l.to));
+      const flowIds = new Set(flowLinks().flatMap(l => [l.from, l.to]));
       openPanel(`
         <div class="kind" style="color:#94a3b8">MODULE</div>
         <h2>${esc(gr.label)}</h2>
         ${gr.dead ? deadNote('module') : ''}
         ${gr.source ? `<div class="src">${esc(gr.source)}</div>` : ''}
         <p>${esc(gr.description || '')}</p>
-        <h3>Components</h3><ul class="links">${members.map(c => `<li data-goto="${esc(c.id)}"><b>${esc(c.label)}</b>${c.description ? `<div class="muted">${esc(c.description.split('. ')[0])}</div>` : ''}</li>`).join('')}</ul>
+        <h3>Components</h3><ul class="links">${members.map(c => `<li${flowCls(flowIds.has(c.id))} data-goto="${esc(c.id)}"><b>${esc(c.label)}</b>${c.description ? `<div class="muted">${esc(c.description.split('. ')[0])}</div>` : ''}</li>`).join('')}</ul>
         ${flowChips(ids)}
         ${ext.length ? `<h3>Connections</h3><ul class="links">${ext.map(l => linkRow(l, ids.has(l.from) ? 'out' : 'in')).join('')}</ul>` : ''}`);
       draw();
@@ -1204,6 +1208,7 @@ async function start(model) {
     if (!activeFlow) { closePanel(); draw(); return; }
     const f = flowById[activeFlow];
     svg.style.setProperty('--flow', f.color);
+    panel.style.setProperty('--flow', f.color);
     for (const l of links.filter(x => x.flows.includes(activeFlow))) {
       for (const g of linkEls[l.i] || []) {
         g.classList.add('on');

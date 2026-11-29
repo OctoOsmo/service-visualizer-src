@@ -87,6 +87,9 @@
   #panel ul.mono li { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
   #panel ul.links li { padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; background: #0f172a; border: 1px solid #1e2a44; cursor: pointer; font-size: 14px; }
   #panel ul.links li:hover { border-color: #3b4f78; }
+  #panel ul.links li.in-flow { border-color: color-mix(in srgb, var(--flow) 70%, transparent); box-shadow: inset 3px 0 0 var(--flow); }
+  #panel ul.links li.off-flow { opacity: 0.45; }
+  .chip.flow.current { color: #0b1120; background: var(--c); }
   #panel ol.steps { padding: 0; margin: 10px 0 0; list-style: none; counter-reset: step; }
   #panel ol.steps li { position: relative; padding: 0 0 16px 40px; font-size: 14px; line-height: 1.5; color: #dbe4f0; counter-increment: step; }
   #panel ol.steps li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%;

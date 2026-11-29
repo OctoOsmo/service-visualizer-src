@@ -8,8 +8,8 @@ import java.nio.file.StandardCopyOption
 
 /**
  * The service-diagram skills and the tools they run, shipped in the plugin so an agent needs no service-visualizer checkout.
- * [install] copies them into `~/.service-visualizer` (laid out like the checkout: `skill/`, `models/specification.c4`,
- * `npm run lint-model`) and links each skill into the agents' skills folders. A skill that is already there and is not
+ * [install] copies them into `~/.service-visualizer` (laid out like the checkout: `skill/`, `models/` with
+ * `specification.c4` and the reference model, `npm run lint-model`) and links each skill into the agents' skills folders. A skill that is already there and is not
  * ours (a link into a checkout, or a folder of its own) is kept.
  */
 object SkillKit {

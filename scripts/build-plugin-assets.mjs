@@ -30,11 +30,14 @@ const bundle = (entry, outfile) => build({
 });
 await bundle(path.join(root, 'scripts', 'plugin-convert.mjs'), path.join(out, 'convert.mjs'));
 
-// The kit: what the skills expect of VIZ (skill/, models/specification.c4, `npm run lint-model`) without a checkout.
+// The kit: what the skills expect of VIZ (skill/, models/ with specification.c4 and the reference model, `npm run lint-model`)
+// without a checkout.
 const kit = path.join(out, 'kit');
 fs.cpSync(path.join(root, 'skill'), path.join(kit, 'skill'), { recursive: true, dereference: true });
 fs.mkdirSync(path.join(kit, 'models'), { recursive: true });
-fs.copyFileSync(path.join(root, 'models', 'specification.c4'), path.join(kit, 'models', 'specification.c4'));
+for (const f of fs.readdirSync(path.join(root, 'models')).filter(f => f.endsWith('.c4'))) {
+  fs.copyFileSync(path.join(root, 'models', f), path.join(kit, 'models', f));
+}
 // tools/ is one level below the kit, like scripts/ in the checkout, so the lint finds ../models the same way.
 await bundle(path.join(root, 'scripts', 'lint-model.mjs'), path.join(kit, 'tools', 'lint-model.mjs'));
 fs.writeFileSync(path.join(kit, 'package.json'), JSON.stringify({

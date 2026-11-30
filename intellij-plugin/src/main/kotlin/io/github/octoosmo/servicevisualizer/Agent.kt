@@ -1,5 +1,7 @@
 package io.github.octoosmo.servicevisualizer
 
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.KillableProcessHandler
 import com.intellij.execution.process.ProcessEvent
@@ -63,7 +65,9 @@ object Agent {
             val dirs = extraDirs().flatMap { listOf("--add-dir", it.toString()) }
             val extra = ParametersListUtil.parse(AgentSettings.get().args(this))
             return when (this) {
-                CLAUDE -> GeneralCommandLine(path, "-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", "Bash").withParameters(dirs).withParameters(extra)
+                // Events as they happen (plain -p prints only the final answer): the progress lines come through.
+                CLAUDE -> GeneralCommandLine(path, "-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "--output-format", "stream-json", "--verbose")
+                    .withParameters(dirs).withParameters(extra)
                 COPILOT -> GeneralCommandLine(path, "-p", prompt, "--allow-all-tools", "--no-ask-user").withParameters(dirs).withParameters(extra)
                 // Writes only in the repo (and the --add-dir folders); the prompt goes last.
                 CODEX -> GeneralCommandLine(path, "exec", "--sandbox", "workspace-write", "--skip-git-repo-check").withParameters(dirs).withParameters(extra).withParameters(prompt)
@@ -84,7 +88,7 @@ object Agent {
         /** The service-diagram skills this agent does not have. */
         fun missingSkills(): List<String> = SKILLS.filter { !Files.isRegularFile(skillsDir().resolve(it).resolve("SKILL.md")) }
 
-        /** The agent's skills folder, and the checkout the service-diagram skills link to (`<VIZ>/skill/<name>`). */
+        /** The agent's skills folder, the checkout the service-diagram skills link to (`<VIZ>/skill/<name>`) and the plugin's kit. */
         fun extraDirs(): List<Path> {
             val skills = skillsDir()
             if (!Files.isDirectory(skills)) return emptyList()
@@ -92,7 +96,7 @@ object Agent {
                 runCatching { skills.resolve(name).toRealPath() }.getOrNull()
                     ?.takeIf { it.parent?.fileName?.toString() == "skill" }?.parent?.parent
             }
-            return (listOf(skills) + viz).distinct()
+            return (listOf(skills) + viz + listOfNotNull(SkillKit.dir().takeIf { Files.isDirectory(it) })).distinct()
         }
     }
 
@@ -120,7 +124,44 @@ object Agent {
     /** The prompt from the template in the settings: `{repo}`, `{service}` and `{findings}` are filled in. */
     fun prompt(t: Target): String {
         val template = if (t.service == null) AgentSettings.get().createPrompt else AgentSettings.get().updatePrompt
-        return template.replace("{repo}", t.root.name).replace("{service}", t.service ?: "").replace("{findings}", findings(t)).trim()
+        return template.replace("{repo}", t.root.name).replace("{service}", t.service ?: "").replace("{findings}", findings(t)).trim() +
+            "\n\n" + PROGRESS_NOTE
+    }
+
+    /** Asks the agent for the lines [progress] reads: the IDE shows them as the progress bar. */
+    private val PROGRESS_NOTE = """
+        While you work, report progress for the IDE's progress bar: when you start and after each step, print a line of its own
+        `PROGRESS <n>% <what you are doing now>`, where n is your estimate of how much of the whole task is done (0 to 100, never
+        lower than before).
+    """.trimIndent()
+
+    private val PROGRESS = Regex("""PROGRESS:?\s+(\d{1,3})\s*%\s*[-:·]?\s*(.*)""")
+
+    /** A progress line from the agent: the share done (0..100) and the step, or null for any other line. */
+    fun progress(line: String): Pair<Int, String>? = PROGRESS.find(line.replace("`", "").replace("*", ""))?.let { m ->
+        m.groupValues[1].toInt().coerceIn(0, 100) to m.groupValues[2].trim()
+    }
+
+    /** One event of Claude Code's stream-json output as readable lines (null: nothing to show); other lines as they are. */
+    fun readable(line: String): String? {
+        if (!line.startsWith("{")) return line
+        val event = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull() ?: return line
+        fun JsonObject.str(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString
+        return when (event.str("type")) {
+            "assistant" -> event.getAsJsonObject("message")?.getAsJsonArray("content")?.mapNotNull { it as? JsonObject }?.mapNotNull { c ->
+                when (c.str("type")) {
+                    "text" -> c.str("text")
+                    "tool_use" -> {
+                        val input = c.getAsJsonObject("input")
+                        val what = listOf("description", "command", "file_path", "pattern", "path", "skill").firstNotNullOfOrNull { input?.str(it) }
+                        "● ${c.str("name")}" + (what?.let { " ${it.lines().first().take(MAX_LINE)}" } ?: "")
+                    }
+                    else -> null
+                }
+            }?.joinToString("\n")?.takeIf { it.isNotBlank() }
+            "result" -> event.str("result")?.let { "\n$it" }
+            else -> null
+        }
     }
 
     private fun findings(t: Target): String = if (t.findings.isEmpty()) "" else buildString {
@@ -209,16 +250,20 @@ object Agent {
 
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
-                indicator.text = "$what with ${cli.title}…"
+                val title = "$what with ${cli.title}"
+                indicator.text = "$title…"
+                val started = System.currentTimeMillis()
                 // Skills installed from the plugin follow its updates.
                 SkillKit.refresh()
                 Files.createDirectories(log.parent)
                 Files.newBufferedWriter(log, StandardCharsets.UTF_8).use { out ->
                     out.write("$ ${cmd.commandLineString}\n\n")
                     val handler = KillableProcessHandler(cmd)
-                    handler.addProcessListener(Output(out, indicator))
+                    val output = Output(out, indicator)
+                    handler.addProcessListener(output)
                     handler.startNotify()
                     while (!handler.waitFor(POLL_MS)) {
+                        indicator.text = "$title… " + listOfNotNull(output.done?.let { "$it%" }, elapsed(System.currentTimeMillis() - started)).joinToString(" · ")
                         if (indicator.isCanceled) {
                             // A soft stop first (the CLI tidies up), then a hard one if it ignores it.
                             handler.destroyProcess()
@@ -252,12 +297,50 @@ object Agent {
         }.queue()
     }
 
-    /** Writes the agent's output to the log and shows its latest line under the progress bar. */
+    private fun elapsed(ms: Long): String = (ms / 1000).let { if (it < 60) "$it s" else "${it / 60} min" }
+
+    /**
+     * Writes the agent's output to the log and shows its latest line under the progress bar; its PROGRESS lines fill the bar.
+     * The output comes in chunks, so it is taken line by line.
+     */
     private class Output(private val out: Writer, private val indicator: ProgressIndicator) : ProcessListener {
-        override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) {
-            synchronized(out) { out.write(event.text); out.flush() }
-            if (LOG.isDebugEnabled) LOG.debug("agent: ${event.text.trimEnd()}")
-            event.text.lines().lastOrNull { it.isNotBlank() }?.trim()?.let { indicator.text2 = it.take(MAX_LINE) }
+        private val partial = StringBuilder()
+
+        @Volatile var done: Int? = null
+
+        override fun onTextAvailable(event: ProcessEvent, outputType: Key<*>) = synchronized(partial) {
+            partial.append(event.text)
+            while (true) {
+                val end = partial.indexOf("\n").takeIf { it >= 0 } ?: break
+                line(partial.substring(0, end).trimEnd('\r'))
+                partial.delete(0, end + 1)
+            }
+        }
+
+        override fun processTerminated(event: ProcessEvent) = synchronized(partial) {
+            if (partial.isNotEmpty()) line(partial.toString())
+            partial.setLength(0)
+        }
+
+        private fun line(raw: String) {
+            val text = readable(raw) ?: return
+            out.write(text + "\n")
+            out.flush()
+            if (LOG.isDebugEnabled) LOG.debug("agent: $text")
+            for (l in text.lines()) {
+                val p = progress(l)
+                if (p != null) {
+                    if (p.first >= (done ?: 0)) {
+                        done = p.first
+                        indicator.isIndeterminate = false
+                        indicator.fraction = p.first / 100.0
+                    }
+                    if (p.second.isNotEmpty()) indicator.text2 = p.second.take(MAX_LINE)
+                } else if (l.isNotBlank() && done == null) {
+                    // Until the agent reports a step, its latest line.
+                    indicator.text2 = l.trim().take(MAX_LINE)
+                }
+            }
         }
     }
 

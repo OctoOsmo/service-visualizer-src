@@ -6,7 +6,7 @@ const flowKey = k => (k < 6 ? ` (${k + 4})` : '');
 
 // Flow order (same as public/app.js): A–Z, largest first (steps, then elements it touches) or as written in the model;
 // unused flows go last unless kept in model order.
-export const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'Model' };
+export const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'As in .c4' };
 export function sortFlows(flows, by) {
   if (by === 'model') return [...flows];
   const size = f => [(f.steps || []).length, new Set((f.path || []).flat()).size];
@@ -20,6 +20,12 @@ export function sortFlows(flows, by) {
     return a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true });
   });
 }
+
+const Caret = () => (
+  <svg className="flow-caret" width="14" height="14" viewBox="0 0 12 12">
+    <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen, sort, setSort }) {
   const boxRef = useRef(null), moreRef = useRef(null), menuRef = useRef(null), filterRef = useRef(null);
@@ -81,15 +87,16 @@ export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen, sort, set
           </button>
         ))}
         {/* With every chip in the bar the button only opens the menu (sorting, filter). */}
-        <button ref={moreRef} hidden={flows.length < 2} className={`more${act ? ' active' : ''}`} style={act ? { '--c': act.color } : undefined} title="All flows and their order ([ and ] step through them)" onClick={toggleMenu}>
-          {!hiddenN ? '▾' : act ? (
+        <button ref={moreRef} hidden={flows.length < 2} className={`more${act ? ' active' : ''}${menuOpen ? ' open' : ''}`} style={act ? { '--c': act.color } : undefined} title="All flows and their order ([ and ] step through them)" onClick={toggleMenu}>
+          {!hiddenN ? null : act ? (
             <>
               <span className="dot" style={{ background: act.color }} />
-              {act.label} <span className="muted">+{hiddenN - 1}</span> ▾
+              {act.label} <span className="muted">+{hiddenN - 1}</span>
             </>
           ) : (
-            `+${hiddenN} flows ▾`
+            `+${hiddenN} flow${hiddenN > 1 ? 's' : ''}`
           )}
+          <Caret />
         </button>
       </div>
       {/* Outside the bar: its backdrop-filter would make it the menu's containing block. */}

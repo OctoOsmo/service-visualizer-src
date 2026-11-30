@@ -5,7 +5,7 @@ import { BoxNode, ComponentNode, ExternalNode, GroupCoverNode, GroupNode, Overla
 import { GeoEdge, flowDirs } from './edges.jsx';
 import { ServicePicker } from './picker.jsx';
 import { FLOW_SORTS, FlowBar, sortFlows, stepFlow } from './flows.jsx';
-import { BG, DEAD, KIND, TYPE, clamp, smooth } from './theme.js';
+import { BG, DEAD, KIND, TYPE, applyZoom, clamp, smooth } from './theme.js';
 
 const nodeTypes = { box: BoxNode, comp: ComponentNode, ext: ExternalNode, overlay: OverlayNode, grp: GroupNode, cover: GroupCoverNode };
 const edgeTypes = { geo: GeoEdge };
@@ -21,7 +21,7 @@ const LOW = 560;
 const IDE = params.has('ide');
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-// Re-renders on every viewport change, so keep it tiny: it only pushes the zoom into CSS variables.
+// Re-renders on every viewport change, so keep it tiny: it only hands the zoom to onView.
 function ViewSync({ onView }) {
   const t = useViewportStore(s => s.transform);
   useLayoutEffect(() => onView(t[0], t[1], t[2]), [t, onView]);
@@ -183,17 +183,19 @@ export default function App() {
     flyTo((v.x + v.w / 2 - cur.x) / cur.zoom, (v.y + v.h / 2 - cur.y) / cur.zoom, cur.zoom * f, 350);
   }, [rf, viewport, flyTo]);
 
-  // Zoom → CSS variables (text fades, overlay) and the level indicator, without re-rendering the map.
+  // Zoom → text fades, overlay and the level indicator, without re-rendering the map. Opacities are set on the few
+  // elements that use them rather than as variables on the root, which would restyle the whole map on every step.
   const onView = useCallback((x, y, k) => {
     const el = wrapRef.current;
     if (!el || !st.current.geo) return;
     const P = presets(), t = Math.log(k / P[1]) / Math.log(P[2] / P[1]);
     const ov = st.current.flow ? 0 : 1 - smooth(t, 0.2, 0.5);
-    el.style.setProperty('--k', k);
+    const ovt = st.current.flow ? 0 : 1 - smooth(t, 0.12, 0.32);
+    applyZoom(el, k);
+    el.querySelectorAll('.react-flow__node-overlay, .port-arrow').forEach(e => { e.style.opacity = ov.toFixed(3); });
+    el.querySelectorAll('.ov-text').forEach(e => { e.style.opacity = ovt.toFixed(3); });
     el.style.backgroundSize = `${28 * k}px ${28 * k}px`;
     el.style.backgroundPosition = `${x}px ${y}px`;
-    el.style.setProperty('--ov', ov.toFixed(3));
-    el.style.setProperty('--ovt', (st.current.flow ? 0 : 1 - smooth(t, 0.12, 0.32)).toFixed(3));
     el.dataset.ov = ov > 0.5 ? 'on' : 'off';
     // Module covers fade out as card titles reach 11→16 px; once gone they stop catching the pointer.
     el.dataset.cover = F.title * st.current.geo.s * k < 15.6 ? 'on' : 'off';

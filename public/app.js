@@ -14,7 +14,7 @@ const DEAD = '#f87171'; // code that exists but never runs: drawn so it can be f
 
 // Flow order in the bar and menu (same as reactflow-spike/src/flows.jsx): A–Z, largest first (steps, then elements it
 // touches) or as written in the model; unused flows go last unless kept in model order. ?sort= wins over the saved choice.
-const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'Model' };
+const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'As in .c4' };
 let flowSort = [params.get('sort'), localStorage.getItem('viz.flowSort')].find(v => v in FLOW_SORTS) || 'name';
 function sortFlows(flows, by) {
   if (by === 'model') return [...flows];
@@ -883,8 +883,18 @@ async function start(model) {
 
   let raf = 0;
   const render = () => { if (!raf) raf = requestAnimationFrame(draw); };
+  let shownLevel = 0, stillTimer = 0;
+  const drawn = {};
   function draw() {
     raf = 0;
+    // Read the layout before writing anything: a read after the writes forces a layout of the whole map every frame.
+    const P = presets();
+    if (view.k !== drawn.k || view.x !== drawn.x || view.y !== drawn.y) {
+      svg.classList.add('moving');
+      clearTimeout(stillTimer);
+      stillTimer = setTimeout(() => svg.classList.remove('moving'), 250);
+      Object.assign(drawn, view);
+    }
     world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
     const gs = 28 * view.k;
     svg.style.backgroundSize = `${gs}px ${gs}px`;
@@ -897,10 +907,14 @@ async function start(model) {
       if (o !== f.last) { f.el.style.opacity = o; f.el.style.visibility = o < 0.02 ? 'hidden' : ''; f.last = o; }
     }
     // Overlay progress between the overview (0) and the components level (1).
-    const P = presets(), t = Math.log(view.k / P[1]) / Math.log(P[2] / P[1]);
+    const t = Math.log(view.k / P[1]) / Math.log(P[2] / P[1]);
     const ov = activeFlow ? 0 : 1 - smooth(t, 0.2, 0.5);
     ovText.style.opacity = 1 - smooth(t, 0.12, 0.32);
-    for (const c of particles) c.setAttribute('r', clamp(4 / view.k, 1.5, 12) / c.scale);
+    for (const c of particles) {
+      const r = clamp(4 / view.k, 1.5, 12) / c.scale;
+      c.setAttribute('r', r);
+      c.setAttribute('stroke-width', r * 1.5);
+    }
     for (const c of capped) {
       const f = Math.round(Math.min(1, LABEL_MAX / (c.size * view.k)) * 100) / 100;
       if (f !== c.f) { c.g.setAttribute('transform', f === 1 ? '' : `translate(${c.cx},${c.cy}) scale(${f}) translate(${-c.cx},${-c.cy})`); c.f = f; }
@@ -909,8 +923,9 @@ async function start(model) {
     layers.overlay.style.pointerEvents = ov > 0.5 ? 'auto' : 'none';
     inboundPortArrows.forEach(a => { a.style.opacity = ov; });
     drawMinimap();
-    const lvl = currentLevel();
-    document.querySelectorAll('[data-level]').forEach(b => b.classList.toggle('active', +b.dataset.level === lvl));
+    const lvl = levelOf(P);
+    if (lvl !== shownLevel) document.querySelectorAll('[data-level]').forEach(b => b.classList.toggle('active', +b.dataset.level === lvl));
+    shownLevel = lvl;
   }
   // Minimap: the whole map in miniature, the visible part cut out of a dark veil; click or drag it to move there.
   const mini = document.getElementById('minimap'), miniSvg = document.getElementById('minimap-svg');
@@ -993,7 +1008,8 @@ async function start(model) {
   miniSvg.addEventListener('pointermove', e => { if (miniSvg.hasPointerCapture(e.pointerId)) miniMoveTo(e); });
   miniSvg.addEventListener('wheel', e => { e.preventDefault(); const v = viewport(); zoomAt(v.x + v.w / 2, v.y + v.h / 2, Math.exp(-clamp(e.deltaY, -120, 120) * 0.003)); }, { passive: false });
 
-  const currentLevel = () => { const p = presets(); return view.k < Math.sqrt(p[1] * p[2]) ? 1 : view.k < Math.sqrt(p[2] * p[3]) ? 2 : 3; };
+  const levelOf = p => (view.k < Math.sqrt(p[1] * p[2]) ? 1 : view.k < Math.sqrt(p[2] * p[3]) ? 2 : 3);
+  const currentLevel = () => levelOf(presets());
   const setView = (x, y, k) => { view.k = clamp(k, kMin(), kMax()); view.x = x; view.y = y; render(); };
   const zoomAt = (sx, sy, factor) => {
     const k = clamp(view.k * factor, kMin(), kMax());
@@ -1349,12 +1365,13 @@ async function start(model) {
     if (a) { if (activeFlow !== a.dataset.flow) setFlow(a.dataset.flow); closeFlowMenu(); }
   };
   addEventListener('pointerdown', e => { if (!e.target.closest('#flow-menu, #flows .more')) closeFlowMenu(); });
+  const CARET = '<svg class="flow-caret" width="14" height="14" viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function fitFlows() {
     chips.forEach(b => { b.hidden = false; });
     // With every chip in the bar the button only opens the menu (sorting, filter).
     more.hidden = chips.length < 2;
     more.classList.remove('active');
-    more.innerHTML = '▾';
+    more.innerHTML = CARET;
     const fits = () => flowBox.scrollWidth <= flowBox.clientWidth + 1;
     if (fits()) return;
     let shown = chips.length;
@@ -1363,7 +1380,7 @@ async function start(model) {
       const act = chips.find(b => b.hidden && b.dataset.flow === activeFlow);
       more.classList.toggle('active', !!act);
       if (act) more.style.setProperty('--c', flowById[activeFlow].color);
-      more.innerHTML = act ? `<span class="dot" style="background:${esc(flowById[activeFlow].color)}"></span>${esc(flowById[activeFlow].label)} <span class="muted">+${hiddenN - 1}</span> ▾` : `+${hiddenN} flows ▾`;
+      more.innerHTML = act ? `<span class="dot" style="background:${esc(flowById[activeFlow].color)}"></span>${esc(flowById[activeFlow].label)} <span class="muted">+${hiddenN - 1}</span>${CARET}` : `+${hiddenN} flow${hiddenN > 1 ? 's' : ''}${CARET}`;
     };
     while (shown > 0) { chips[--shown].hidden = true; label(); if (fits()) break; }
   }

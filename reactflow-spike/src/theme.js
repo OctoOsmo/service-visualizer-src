@@ -31,11 +31,48 @@ export const smooth = (v, lo, hi) => {
   return t * t * (3 - 2 * t);
 };
 
-// Semantic zoom without React re-renders: the canvas carries --k (current zoom) and an element is visible once its text is
-// px·k screen pixels tall, fading in (smoothstep) between lo and hi pixels and optionally out between outLo and outHi.
-const ramp = (px, lo, hi) => `clamp(0, (var(--k) * ${px} - ${lo}) / ${hi - lo}, 1)`;
-const step = v => `var(${v}) * var(${v}) * (3 - 2 * var(${v}))`;
-export const fade = (px, lo, hi, outLo, outHi) =>
-  outLo === undefined
-    ? { '--fi': ramp(px, lo, hi), opacity: `calc(${step('--fi')})` }
-    : { '--fi': ramp(px, lo, hi), '--fo': ramp(px, outLo, outHi), opacity: `calc(${step('--fi')} * (1 - ${step('--fo')}))` };
+// Semantic zoom without React re-renders: an element is visible once its text is px·k screen pixels tall, fading in
+// (smoothstep) between lo and hi pixels and optionally out between outLo and outHi. applyZoom() sets the opacity of just
+// the elements whose value changed; a zoom variable on the root would make Chrome restyle every element on each step.
+let zoomNow = 1;
+const fadeAt = ([px, lo, hi, outLo, outHi], k) => {
+  let o = smooth(px * k, lo, hi);
+  if (outLo !== undefined) o *= 1 - smooth(px * k, outLo, outHi);
+  return Math.round(o * 50) / 50;
+};
+export const fade = (...spec) => ({ 'data-fade': spec.join(' '), style: { opacity: fadeAt(spec, zoomNow) } });
+// Edge labels stop growing past `cap` px on screen; they shrink around their centre instead.
+const capAt = (cap, k) => Math.round(Math.min(1, cap / k) * 100) / 100;
+export const capScale = cap => ({ 'data-cap': cap, style: { transform: `scale(${capAt(cap, zoomNow)})` } });
+
+export function applyZoom(root, k) {
+  zoomNow = k;
+  for (const e of root.querySelectorAll('[data-fade]')) {
+    e.fadeSpec ||= e.dataset.fade.split(' ').map(Number);
+    const o = fadeAt(e.fadeSpec, k);
+    if (o !== e.fadeO) {
+      e.style.opacity = o;
+      e.style.visibility = o < 0.02 ? 'hidden' : '';
+      e.fadeO = o;
+    }
+  }
+  for (const e of root.querySelectorAll('[data-cap]')) {
+    const f = capAt(+e.dataset.cap, k);
+    if (f !== e.capF) {
+      e.style.transform = `scale(${f})`;
+      e.capF = f;
+    }
+  }
+  // Only the lit flow shows halos and particles; their widths stay constant on screen.
+  for (const e of root.querySelectorAll('.flowing .on .halo')) e.setAttribute('stroke-width', haloWidth());
+  const p = particleSize();
+  for (const e of root.querySelectorAll('.particle')) {
+    e.setAttribute('r', p.r);
+    e.setAttribute('stroke-width', p.strokeWidth);
+  }
+}
+export const haloWidth = () => 11 / zoomNow;
+export const particleSize = () => {
+  const r = clamp(4 / zoomNow, 1.5, 12);
+  return { r, strokeWidth: r * 1.5 };
+};

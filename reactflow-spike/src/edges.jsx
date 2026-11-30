@@ -2,13 +2,13 @@
 // ELK's orthogonal routes for links between components). Inner edges are drawn at the components' scale s.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { F, LABEL_MAX, measure } from './geometry.js';
-import { BG, DEAD, TYPE, fade } from './theme.js';
+import { BG, DEAD, TYPE, capScale, fade, haloWidth, particleSize } from './theme.js';
 import { Icon } from './nodes.jsx';
 
-const Arrow = ({ tip, from, color, size, style }) => {
+const Arrow = ({ tip, from, color, size, className }) => {
   const a = Math.atan2(tip.y - from.y, tip.x - from.x);
   const p = ang => `${tip.x - Math.cos(a + ang) * size},${tip.y - Math.sin(a + ang) * size}`;
-  return <polygon points={`${tip.x},${tip.y} ${p(0.42)} ${p(-0.42)}`} fill={color} style={style} />;
+  return <polygon points={`${tip.x},${tip.y} ${p(0.42)} ${p(-0.42)}`} fill={color} className={className} />;
 };
 
 function Pill({ l, size, h }) {
@@ -34,13 +34,13 @@ export const flowDirs = (f, l) => {
   return [...(fwd ? [false] : []), ...(back ? [true] : [])];
 };
 
-function Particles({ pathRef, d, u, dirs }) {
+function Particles({ pathRef, d, dirs }) {
   const [len, setLen] = useState(0);
   useLayoutEffect(() => setLen(pathRef.current?.getTotalLength() || 0), [pathRef, d]);
   if (!len) return null;
   const dur = Math.max(1.2, len / 160), count = Math.max(1, Math.round(len / 220));
   return dirs.flatMap(rev => Array.from({ length: count }, (_, k) => (
-    <circle key={`${rev}${k}`} className="particle" style={{ '--u': u }}>
+    <circle key={`${rev}${k}`} className="particle" {...particleSize()}>
       <animateMotion dur={`${dur}s`} repeatCount="indefinite" begin={`${(-dur * (k + (rev ? 0.5 : 0))) / count}s`} path={d} {...(rev ? { keyPoints: '1;0', keyTimes: '0;1', calcMode: 'linear' } : {})} />
     </circle>
   )));
@@ -50,9 +50,9 @@ function Particles({ pathRef, d, u, dirs }) {
 function EdgeLabel({ g, s, u }) {
   const l = g.l;
   return (
-    <g transform={`translate(${g.label.x},${g.label.y}) scale(${u})`} style={g.inner ? fade(F.innerEdge * s, 7, 10) : fade(F.edge, 6, 9)}>
+    <g transform={`translate(${g.label.x},${g.label.y}) scale(${u})`} {...(g.inner ? fade(F.innerEdge * s, 7, 10) : fade(F.edge, 6, 9))}>
       {/* Labels stop growing past LABEL_MAX px on screen; they shrink around their centre instead. */}
-      <g style={{ transform: `scale(min(1, ${LABEL_MAX / (g.inner ? F.innerEdge * s : F.edge)} / var(--k)))` }}>
+      <g {...capScale(LABEL_MAX / (g.inner ? F.innerEdge * s : F.edge))}>
         <Pill l={l} size={g.inner ? F.innerEdge : F.edge} h={g.inner ? 24 : 26} />
       </g>
     </g>
@@ -69,7 +69,7 @@ export function GeoEdge({ data: { g, s, hot, labelOnly } }) {
   return (
     <g style={{ '--u': u }}>
       <path d={g.d} fill="none" stroke="transparent" strokeWidth={Math.max(18 * u, 6)} className="hit" />
-      <path d={g.d} fill="none" className="halo" strokeLinecap="round" />
+      <path d={g.d} fill="none" className="halo" strokeWidth={haloWidth()} strokeLinecap="round" />
       {t.pipe ? (
         <>
           <path ref={ref} d={g.d} fill="none" stroke={color} strokeWidth={t.width * u} strokeDasharray={l.dead ? `${6 * u} ${8 * u}` : undefined} />
@@ -79,9 +79,9 @@ export function GeoEdge({ data: { g, s, hot, labelOnly } }) {
         <path ref={ref} d={g.d} fill="none" className="main" stroke={color} strokeWidth={t.width * u} strokeDasharray={(l.dead ? [2, 9] : t.dash)?.map(x => x * u).join(' ')} strokeLinecap={l.dead || t.dash ? 'round' : 'butt'} />
       )}
       {g.arrow && t.arrow && g.tail && <Arrow tip={g.tail[1]} from={g.tail[0]} color={color} size={size} />}
-      {g.portArrow && t.arrow && <Arrow tip={g.portArrow[1]} from={g.portArrow[0]} color={t.color} size={13} style={{ opacity: 'var(--ov)' }} />}
+      {g.portArrow && t.arrow && <Arrow tip={g.portArrow[1]} from={g.portArrow[0]} color={t.color} size={13} className="port-arrow" />}
       {g.label && g.inner && <EdgeLabel g={g} s={s} u={u} />}
-      {hot && <Particles pathRef={ref} d={g.d} u={u} dirs={hot} />}
+      {hot && <Particles pathRef={ref} d={g.d} dirs={hot} />}
     </g>
   );
 }

@@ -13,7 +13,8 @@
   #map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none;
          background-color: var(--bg); background-image: radial-gradient(circle, #1c2740 1.2px, transparent 1.3px); }
   #map.dragging { cursor: grabbing; }
-  #map text { pointer-events: none; }
+  /* Text laid out once, not again for every zoom step: Chrome re-lays out hinted SVG text whenever the scale changes. */
+  #map text { pointer-events: none; text-rendering: geometricPrecision; }
   .glass { background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid #22304a;
            border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
 
@@ -42,6 +43,9 @@
   #flows button { flex: none; white-space: nowrap; }
   #flows button[hidden] { display: none; }
   #flows .more .muted { font-size: 12px; }
+  #flows .more { display: inline-flex; align-items: center; gap: 6px; }
+  #flows .more .flow-caret { flex: none; transition: transform .2s; }
+  body:has(#flow-menu.open) #flows .more .flow-caret { transform: rotate(180deg); }
   #flow-menu { position: absolute; top: 84px; z-index: 4; width: 320px; max-height: calc(100% - 180px); overflow: auto; padding: 6px;
                opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .15s, transform .15s; }
   #flow-menu.open { opacity: 1; transform: none; pointer-events: auto; }
@@ -142,11 +146,14 @@
 
   /* Map elements */
   .halo { stroke: var(--flow); opacity: 0; transition: opacity .3s; }
-  .particle { fill: #fff; stroke: var(--flow); stroke-width: 3; paint-order: stroke; filter: drop-shadow(0 0 6px var(--flow)); }
+  /* A wide translucent stroke as the glow: a drop-shadow filter per particle costs a filter pass every frame. */
+  .particle { fill: #fff; stroke: color-mix(in srgb, var(--flow) 60%, transparent); paint-order: stroke; }
   /* Dimming uses inherited fill/stroke opacity, not group opacity: dozens of translucent groups plus the
      marching-dash animation make Chrome drop whole elements on some frames at deep zoom (flicker). */
   .el { transition: fill-opacity .3s, stroke-opacity .3s; }
-  .t-jms .main { animation: march 1.1s linear infinite; }
+  /* Every marching dash repaints the map each frame, so only the links in focus march: the flow's or the hovered ones. */
+  #map.flowing .t-jms.on .main, #map.hovering .t-jms.rel .main { animation: march 1.1s linear infinite; }
+  #map.moving .main { animation-play-state: paused; }
   @keyframes march { to { stroke-dashoffset: -34; } }
   #map.flowing .el:not(.on) { --dim: 0.1; }
   #map.hovering .el:not(.rel):not(.box) { --dim: 0.22; }

@@ -7,7 +7,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
   padding: 10px 14px; color: #fecaca; background: rgba(69, 10, 10, 0.94); border-color: #991b1b; font-size: 13px; white-space: pre-wrap;
   max-height: 30vh; overflow: auto; }
 
-.app { position: absolute; inset: 0; --k: 1; --ov: 1; --ovt: 1; --flow: #38bdf8;
+.app { position: absolute; inset: 0; --flow: #38bdf8;
   background-color: var(--bg); background-image: radial-gradient(circle, #1c2740 1.2px, transparent 1.3px); }
 .react-flow { --xy-background-color: transparent; background: transparent; }
 .react-flow__pane { cursor: grab; }
@@ -20,19 +20,19 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 /* Map elements */
 .el { transition: opacity .3s; }
 .react-flow__node-box { cursor: default; }
-.react-flow__node-overlay { opacity: var(--ov); cursor: zoom-in; }
+.react-flow__node-overlay { cursor: zoom-in; }
 .react-flow__node-cover { cursor: zoom-in; }
 [data-cover="off"] .react-flow__node-cover { pointer-events: none !important; visibility: hidden; }
 [data-ov="off"] .react-flow__node-overlay { pointer-events: none !important; }
-.ov-text { opacity: var(--ovt); }
 .react-flow__edge { cursor: pointer; }
 .react-flow__edge .hit { pointer-events: stroke; }
-.react-flow__edge .halo { stroke: var(--flow); stroke-width: calc(11px / var(--k)); opacity: 0; transition: opacity .3s; }
-.t-jms .main { animation: march 1.1s linear infinite; }
+.react-flow__edge .halo { stroke: var(--flow); opacity: 0; transition: opacity .3s; }
+/* Every marching dash repaints the map each frame, so only the links in focus march: the flow's or the hovered ones. */
+.flowing .t-jms.on .main, .hovering .t-jms.rel .main { animation: march 1.1s linear infinite; }
 @keyframes march { to { stroke-dashoffset: calc(-34 * var(--u, 1)); } }
 .march { animation: march 1.1s linear infinite; }
-.particle { r: clamp(1.5px, calc(4px / var(--k)), 12px); fill: #fff; stroke: var(--flow); stroke-width: calc(2.5px / var(--k)); paint-order: stroke;
-  filter: drop-shadow(0 0 6px var(--flow)); }
+/* A wide translucent stroke as the glow: a drop-shadow filter per particle costs a filter pass every frame. */
+.particle { fill: #fff; stroke: color-mix(in srgb, var(--flow) 60%, transparent); paint-order: stroke; }
 .flowing .el:not(.on) { --dim: 0.1; }
 .hovering .el:not(.rel):not(.box) { --dim: 0.22; }
 /* HTML nodes fade as a whole; SVG edges dim through inherited fill/stroke opacity, because dozens of translucent
@@ -76,6 +76,9 @@ button:hover { background: #17233d; border-color: #33466b; }
 .flows button { flex: none; white-space: nowrap; }
 .flows button[hidden] { display: none; }
 .flows .more .muted { font-size: 12px; }
+.flows .more { display: inline-flex; align-items: center; gap: 6px; }
+.flows .more .flow-caret { flex: none; transition: transform .2s; }
+.flows .more.open .flow-caret { transform: rotate(180deg); }
 .flow-menu { position: fixed; top: 84px; z-index: 11; width: 320px; max-height: calc(100vh - 180px); overflow: auto; padding: 6px;
   opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .15s, transform .15s; }
 .flow-menu.open { opacity: 1; transform: none; pointer-events: auto; }

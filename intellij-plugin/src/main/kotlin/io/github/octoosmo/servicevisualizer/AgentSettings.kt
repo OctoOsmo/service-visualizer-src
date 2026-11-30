@@ -28,7 +28,7 @@ import javax.swing.JEditorPane
 enum class FlowSort(val id: String, val title: String) {
     NAME("name", "Alphabetical (A–Z)"),
     SIZE("size", "Largest first (most steps)"),
-    MODEL("model", "As written in the model"),
+    MODEL("model", "As in the .c4 file"),
 }
 
 /** Tells the open diagrams that the flow order changed. */
@@ -189,7 +189,7 @@ class AgentConfigurable : BoundConfigurable("Service Visualizer") {
             row("Sort flows:") {
                 comboBox(FlowSort.entries, SimpleListCellRenderer.create("") { it.title })
                     .bindItem({ settings.flowSort }, { settings.flowSort = it ?: FlowSort.NAME })
-                    .comment("Unused flows go last, except in model order. Applies to the flow list and the number keys.")
+                    .comment("Unused flows go last, except in .c4 file order. Applies to the flow list and the number keys.")
             }
         }
         group("Code Check") {

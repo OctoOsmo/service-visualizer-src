@@ -1,5 +1,6 @@
 package io.github.octoosmo.servicevisualizer
 
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.BaseState
 import com.intellij.openapi.components.SimplePersistentStateComponent
 import com.intellij.openapi.components.State
@@ -20,11 +21,29 @@ import com.intellij.ui.dsl.builder.Cell
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.builder.rows
+import com.intellij.util.messages.Topic
 import javax.swing.JEditorPane
 
+/** How the viewer orders the flows; [id] is the viewer's `sort` value. */
+enum class FlowSort(val id: String, val title: String) {
+    NAME("name", "Alphabetical (A–Z)"),
+    SIZE("size", "Largest first (most steps)"),
+    MODEL("model", "As written in the model"),
+}
+
+/** Tells the open diagrams that the flow order changed. */
+fun interface FlowSortListener {
+    fun changed(sort: FlowSort)
+
+    companion object {
+        @Topic.AppLevel
+        val TOPIC = Topic(FlowSortListener::class.java)
+    }
+}
+
 /**
- * The agent (which one, whether to ask, its command and extra arguments), the prompts it gets (blank means the default)
- * and whether Code Check follows code changes.
+ * The agent (which one, whether to ask, its command and extra arguments), the prompts it gets (blank means the default),
+ * whether Code Check follows code changes and the viewer's flow order.
  */
 @State(name = "ServiceVisualizerAgent", storages = [Storage("service-visualizer.xml")])
 class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
@@ -36,6 +55,7 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
         var paths by map<String, String>()
         var args by map<String, String>()
         var autoCheck by property(true)
+        var flowSort by string()
     }
 
     /** Show the agent dialog before each run; otherwise [agent] runs straight away. */
@@ -51,6 +71,14 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
             state.autoCheck = value
             // The code may have changed while it was off.
             if (on) ProjectManager.getInstance().openProjects.forEach { it.serviceIfCreated<CodeCheckService>()?.schedule(0) }
+        }
+
+    var flowSort: FlowSort
+        get() = FlowSort.entries.firstOrNull { it.id == state.flowSort } ?: FlowSort.NAME
+        set(value) {
+            if (value == flowSort) return
+            state.flowSort = value.id
+            ApplicationManager.getApplication().messageBus.syncPublisher(FlowSortListener.TOPIC).changed(value)
         }
 
     /** The agent's command when it is not on the PATH; blank: look it up. */
@@ -103,7 +131,7 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
     }
 }
 
-/** Settings | Tools | Service Visualizer: the agent, its prompts, the diagram skills and Code Check. */
+/** Settings | Tools | Service Visualizer: the agent, its prompts, the diagram skills, Code Check and the viewer. */
 class AgentConfigurable : BoundConfigurable("Service Visualizer") {
     private fun notExecutable(path: String) = path.isNotBlank() && File(path.trim()).let { !it.isFile || !it.canExecute() }
 
@@ -155,6 +183,13 @@ class AgentConfigurable : BoundConfigurable("Service Visualizer") {
                     Agent.installSkills(null)
                     status.component.text = skillsStatus()
                 }
+            }
+        }
+        group("Diagram Viewer") {
+            row("Sort flows:") {
+                comboBox(FlowSort.entries, SimpleListCellRenderer.create("") { it.title })
+                    .bindItem({ settings.flowSort }, { settings.flowSort = it ?: FlowSort.NAME })
+                    .comment("Unused flows go last, except in model order. Applies to the flow list and the number keys.")
             }
         }
         group("Code Check") {

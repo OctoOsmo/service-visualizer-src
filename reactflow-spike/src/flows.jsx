@@ -4,7 +4,24 @@ import { createPortal } from 'react-dom';
 
 const flowKey = k => (k < 6 ? ` (${k + 4})` : '');
 
-export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen }) {
+// Flow order (same as public/app.js): A–Z, largest first (steps, then elements it touches) or as written in the model;
+// unused flows go last unless kept in model order.
+export const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'Model' };
+export function sortFlows(flows, by) {
+  if (by === 'model') return [...flows];
+  const size = f => [(f.steps || []).length, new Set((f.path || []).flat()).size];
+  return [...flows].sort((a, b) => {
+    if (!!a.dead !== !!b.dead) return a.dead ? 1 : -1;
+    if (by === 'size') {
+      const [sa, ea] = size(a), [sb, eb] = size(b);
+      if (sa !== sb) return sb - sa;
+      if (ea !== eb) return eb - ea;
+    }
+    return a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true });
+  });
+}
+
+export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen, sort, setSort }) {
   const boxRef = useRef(null), moreRef = useRef(null), menuRef = useRef(null), filterRef = useRef(null);
   const [shown, setShown] = useState(flows.length);
   const [size, setSize] = useState(0);
@@ -19,7 +36,7 @@ export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen }) {
   // Refit on resize and on flow change: show every chip, then hide from the end until the bar fits.
   const fitFor = useRef(null);
   useLayoutEffect(() => {
-    const key = `${flows.length}|${flow}|${size}`;
+    const key = `${flows.length}|${flow}|${size}|${sort}`;
     if (fitFor.current !== key) {
       fitFor.current = key;
       if (shown !== flows.length) return setShown(flows.length);
@@ -63,8 +80,9 @@ export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen }) {
             {f.label}
           </button>
         ))}
-        <button ref={moreRef} hidden={!hiddenN} className={`more${act ? ' active' : ''}`} style={act ? { '--c': act.color } : undefined} title="All flows ([ and ] step through them)" onClick={toggleMenu}>
-          {act ? (
+        {/* With every chip in the bar the button only opens the menu (sorting, filter). */}
+        <button ref={moreRef} hidden={flows.length < 2} className={`more${act ? ' active' : ''}`} style={act ? { '--c': act.color } : undefined} title="All flows and their order ([ and ] step through them)" onClick={toggleMenu}>
+          {!hiddenN ? '▾' : act ? (
             <>
               <span className="dot" style={{ background: act.color }} />
               {act.label} <span className="muted">+{hiddenN - 1}</span> ▾
@@ -77,6 +95,14 @@ export function FlowBar({ flows, flow, setFlow, menuOpen, setMenuOpen }) {
       {/* Outside the bar: its backdrop-filter would make it the menu's containing block. */}
       {createPortal(
         <div ref={menuRef} className={`flow-menu glass${menuOpen ? ' open' : ''}`} role="listbox" style={{ left }}>
+          <div className="sort">
+            Sort
+            {Object.entries(FLOW_SORTS).map(([k, v]) => (
+              <button key={k} className={k === sort ? 'active' : undefined} onClick={() => setSort(k)}>
+                {v}
+              </button>
+            ))}
+          </div>
           {flows.length > 8 && <input ref={filterRef} placeholder="Filter flows…" autoComplete="off" value={q} onChange={e => setQ(e.target.value)} />}
           {flows.map((f, k) => {
             const steps = `${f.dead ? 'unused · ' : ''}${(f.steps || []).length} steps${flowKey(k)}`;

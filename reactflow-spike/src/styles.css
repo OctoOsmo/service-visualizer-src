@@ -83,6 +83,11 @@ button:hover { background: #17233d; border-color: #33466b; }
   background: #0d1526; color: var(--text); font: inherit; font-size: 13px; outline: none; }
 .flow-menu a { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border-radius: 9px; color: var(--text); cursor: pointer; }
 .flow-menu a[hidden] { display: none; }
+.flow-menu .sort { display: flex; align-items: center; gap: 4px; padding: 4px 8px 8px; font-size: 11px; font-weight: 700; letter-spacing: 1.3px;
+                   text-transform: uppercase; color: var(--muted); }
+.flow-menu .sort button { padding: 3px 10px; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.flow-menu .sort button:first-child { margin-left: auto; }
+.flow-menu .sort button.active { background: #e2e8f0; color: #0b1120; border-color: #e2e8f0; }
 .flow-menu a:hover { background: #17233d; }
 .flow-menu a.active { background: color-mix(in srgb, var(--c) 18%, #111a2e); }
 .flow-menu .name { flex: 1; font-size: 14px; }

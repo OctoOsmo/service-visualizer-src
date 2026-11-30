@@ -4,7 +4,7 @@ import { F, buildGeometry } from './geometry.js';
 import { BoxNode, ComponentNode, ExternalNode, GroupCoverNode, GroupNode, OverlayNode } from './nodes.jsx';
 import { GeoEdge, flowDirs } from './edges.jsx';
 import { ServicePicker } from './picker.jsx';
-import { FlowBar, stepFlow } from './flows.jsx';
+import { FLOW_SORTS, FlowBar, sortFlows, stepFlow } from './flows.jsx';
 import { BG, DEAD, KIND, TYPE, clamp, smooth } from './theme.js';
 
 const nodeTypes = { box: BoxNode, comp: ComponentNode, ext: ExternalNode, overlay: OverlayNode, grp: GroupNode, cover: GroupCoverNode };
@@ -31,7 +31,14 @@ function ViewSync({ onView }) {
 export default function App() {
   const rf = useReactFlow();
   const wrapRef = useRef(null), barRef = useRef(null), legendRef = useRef(null);
-  const [model, setModel] = useState(null);
+  const [loadedModel, setModel] = useState(null);
+  // In the IDE the order comes from the plugin's settings (?sort=, then the 'sort' command).
+  const [flowSort, setFlowSort] = useState(() => [params.get('sort'), IDE ? null : localStorage.getItem('viz.flowSort')].find(v => v in FLOW_SORTS) || 'name');
+  useEffect(() => {
+    if (!IDE) localStorage.setItem('viz.flowSort', flowSort);
+  }, [flowSort]);
+  // Number keys, [ / ], the IDE's flow list and the panels all follow this order.
+  const model = useMemo(() => loadedModel && { ...loadedModel, flows: sortFlows(loadedModel.flows, flowSort) }, [loadedModel, flowSort]);
   const [geo, setGeo] = useState(null);
   const [error, setError] = useState(null);
   const [flow, setFlowId] = useState(null);
@@ -397,6 +404,7 @@ export default function App() {
     else if (c.type === 'wheel') wheelRef.current?.(c);
     else if (c.type === 'legend') setLegendOpen(!!c.on);
     else if (c.type === 'map') setMiniOpen(!!c.on);
+    else if (c.type === 'sort' && c.by in FLOW_SORTS) setFlowSort(c.by);
   };
   useEffect(() => {
     if (!IDE) return;
@@ -543,7 +551,7 @@ export default function App() {
       {reloadError && <div className="reload-error glass" title={reloadError}>Model does not build, showing the last good one: {reloadError}</div>}
       {!IDE && <div ref={barRef} className="bar glass">
         <ServicePicker current={modelName} title={model?.title || 'Loading…'} subtitle={model?.subtitle} />
-        {model && <FlowBar flows={model.flows} flow={flow} setFlow={setFlow} menuOpen={flowMenu} setMenuOpen={setFlowMenu} />}
+        {model && <FlowBar flows={model.flows} flow={flow} setFlow={setFlow} menuOpen={flowMenu} setMenuOpen={setFlowMenu} sort={flowSort} setSort={setFlowSort} />}
         <div className="seg" title="Detail level (1, 2, 3)">
           {LEVELS.map((l, i) => (
             <button key={l} className={level === i + 1 ? 'active' : ''} onClick={() => flyToLevel(i + 1)}>

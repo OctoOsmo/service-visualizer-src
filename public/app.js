@@ -12,6 +12,24 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans
 const BG = '#0b1120';
 const DEAD = '#f87171'; // code that exists but never runs: drawn so it can be found and deleted
 
+// Flow order in the bar and menu (same as reactflow-spike/src/flows.jsx): A–Z, largest first (steps, then elements it
+// touches) or as written in the model; unused flows go last unless kept in model order. ?sort= wins over the saved choice.
+const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'Model' };
+let flowSort = [params.get('sort'), localStorage.getItem('viz.flowSort')].find(v => v in FLOW_SORTS) || 'name';
+function sortFlows(flows, by) {
+  if (by === 'model') return [...flows];
+  const size = f => [(f.steps || []).length, new Set((f.path || []).flat()).size];
+  return [...flows].sort((a, b) => {
+    if (!!a.dead !== !!b.dead) return a.dead ? 1 : -1;
+    if (by === 'size') {
+      const [sa, ea] = size(a), [sb, eb] = size(b);
+      if (sa !== sb) return sb - sa;
+      if (ea !== eb) return eb - ea;
+    }
+    return a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true });
+  });
+}
+
 const TYPE = {
   http: { color: '#60a5fa', width: 2.5, label: 'HTTP / REST call', arrow: true },
   jms: { color: '#34d399', width: 2.5, dash: '10 7', label: 'JMS message (async)', arrow: true },
@@ -1272,31 +1290,42 @@ async function start(model) {
   };
   const flowBox = document.getElementById('flows');
   const flowMenu = document.getElementById('flow-menu');
-  flowBox.innerHTML = '';
   const flowKey = k => (k < 6 ? ` (${k + 4})` : '');
-  const chips = model.flows.map((f, k) => {
-    const b = document.createElement('button');
-    b.dataset.flow = f.id;
-    b.style.setProperty('--c', f.color);
-    if (f.dead) b.classList.add('dead');
-    b.title = `Highlight the flow${flowKey(k)}`;
-    b.innerHTML = `<span class="dot" style="background:${esc(f.color)}"></span>${f.dead ? '<span class="x">✕</span>' : ''}${esc(f.label)}`;
-    b.onclick = () => setFlow(f.id);
-    flowBox.appendChild(b);
-    return b;
-  });
-  // Chips that do not fit the bar go to a "+N" menu; the active one is shown on the menu button.
+  // Sorted in place: the number keys and [ / ] follow model.flows.
+  const authored = [...model.flows];
   const more = document.createElement('button');
   more.className = 'more';
-  more.title = 'All flows ([ and ] step through them)';
-  flowBox.appendChild(more);
-  flowMenu.innerHTML = `${model.flows.length > 8 ? '<input id="flow-filter" placeholder="Filter flows…" autocomplete="off">' : ''}
-    ${model.flows.map((f, k) => `<a data-flow="${esc(f.id)}" class="${f.dead ? 'dead' : ''}" style="--c:${f.color}"><span class="dot" style="background:${esc(f.color)}"></span><span class="name">${f.dead ? '<span class="x">✕</span>' : ''}${esc(f.label)}</span><span class="meta">${f.dead ? 'unused · ' : ''}${(f.steps || []).length} steps${flowKey(k)}</span></a>`).join('')}`;
-  const filter = document.getElementById('flow-filter');
-  if (filter) filter.oninput = () => {
-    const q = filter.value.toLowerCase();
-    flowMenu.querySelectorAll('a').forEach(a => { a.hidden = !a.textContent.toLowerCase().includes(q); });
-  };
+  more.title = 'All flows and their order ([ and ] step through them)';
+  let chips = [];
+  let filter = null;
+  function renderFlows() {
+    model.flows.splice(0, model.flows.length, ...sortFlows(authored, flowSort));
+    flowBox.innerHTML = '';
+    chips = model.flows.map((f, k) => {
+      const b = document.createElement('button');
+      b.dataset.flow = f.id;
+      b.style.setProperty('--c', f.color);
+      if (f.dead) b.classList.add('dead');
+      b.title = `Highlight the flow${flowKey(k)}`;
+      b.innerHTML = `<span class="dot" style="background:${esc(f.color)}"></span>${f.dead ? '<span class="x">✕</span>' : ''}${esc(f.label)}`;
+      b.onclick = () => setFlow(f.id);
+      flowBox.appendChild(b);
+      return b;
+    });
+    // Chips that do not fit the bar go to a "+N" menu; the active one is shown on the menu button.
+    flowBox.appendChild(more);
+    flowMenu.innerHTML = `<div class="sort">Sort ${Object.entries(FLOW_SORTS).map(([k, v]) => `<button data-sort="${k}" class="${k === flowSort ? 'active' : ''}">${v}</button>`).join('')}</div>
+      ${model.flows.length > 8 ? '<input id="flow-filter" placeholder="Filter flows…" autocomplete="off">' : ''}
+      ${model.flows.map((f, k) => `<a data-flow="${esc(f.id)}" class="${f.dead ? 'dead' : ''}" style="--c:${f.color}"><span class="dot" style="background:${esc(f.color)}"></span><span class="name">${f.dead ? '<span class="x">✕</span>' : ''}${esc(f.label)}</span><span class="meta">${f.dead ? 'unused · ' : ''}${(f.steps || []).length} steps${flowKey(k)}</span></a>`).join('')}`;
+    filter = document.getElementById('flow-filter');
+    if (filter) filter.oninput = () => {
+      const q = filter.value.toLowerCase();
+      flowMenu.querySelectorAll('a').forEach(a => { a.hidden = !a.textContent.toLowerCase().includes(q); });
+    };
+    flowMenu.querySelectorAll('a').forEach(a => a.classList.toggle('active', a.dataset.flow === activeFlow));
+    chips.forEach(b => b.classList.toggle('active', b.dataset.flow === activeFlow));
+  }
+  renderFlows();
   const closeFlowMenu = () => flowMenu.classList.remove('open');
   more.onclick = e => {
     e.stopPropagation();
@@ -1307,16 +1336,27 @@ async function start(model) {
     }
   };
   flowMenu.onclick = e => {
+    const by = e.target.closest('[data-sort]')?.dataset.sort;
+    if (by) {
+      e.stopPropagation();
+      flowSort = by;
+      localStorage.setItem('viz.flowSort', by);
+      renderFlows();
+      fitFlows();
+      return;
+    }
     const a = e.target.closest('[data-flow]');
     if (a) { if (activeFlow !== a.dataset.flow) setFlow(a.dataset.flow); closeFlowMenu(); }
   };
   addEventListener('pointerdown', e => { if (!e.target.closest('#flow-menu, #flows .more')) closeFlowMenu(); });
   function fitFlows() {
     chips.forEach(b => { b.hidden = false; });
-    more.hidden = true;
+    // With every chip in the bar the button only opens the menu (sorting, filter).
+    more.hidden = chips.length < 2;
+    more.classList.remove('active');
+    more.innerHTML = '▾';
     const fits = () => flowBox.scrollWidth <= flowBox.clientWidth + 1;
     if (fits()) return;
-    more.hidden = false;
     let shown = chips.length;
     const label = () => {
       const hiddenN = chips.filter(b => b.hidden).length;

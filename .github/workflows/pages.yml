@@ -50,12 +50,13 @@ jobs:
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           node scripts/plugin-repo.mjs intellij-plugin/build/distributions/*.zip site/plugin "https://$owner.github.io/${GITHUB_REPOSITORY#*/}/plugin"
       - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !github.event.repository.private
         with:
           path: site
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    # GitHub Pages of a private repo need a paid plan: until the repo is public, the build only checks.
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
     needs: build
     runs-on: ubuntu-latest
     permissions:

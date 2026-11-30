@@ -1,5 +1,5 @@
-# Checks the models and the viewer, builds the IntelliJ plugin and, on main, publishes GitHub Pages: the viewer with the
-# example model at /, the plugin repository for the IDE at /plugin (updatePlugins.xml, the zip and its page).
+# Checks the models and the viewer, builds the IntelliJ plugin and, on main, publishes the site to the Pages of the public
+# repo PAGES_REPO: the viewer with the example model at /, the plugin repository for the IDE at /plugin (updatePlugins.xml, the zip and its page).
 name: Build and publish
 
 on:
@@ -10,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The public repo whose GitHub Pages serve the site.
+  PAGES_REPO: ${{ github.repository_owner }}/service-visualizer
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -48,23 +52,18 @@ jobs:
         run: |
           npm run -s build-site -- site
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          node scripts/plugin-repo.mjs intellij-plugin/build/distributions/*.zip site/plugin "https://$owner.github.io/${GITHUB_REPOSITORY#*/}/plugin"
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && !github.event.repository.private
+          node scripts/plugin-repo.mjs intellij-plugin/build/distributions/*.zip site/plugin "https://$owner.github.io/${PAGES_REPO#*/}/plugin"
+          # The site repo's front page on GitHub.
+          cp README.md site/
+      # The code stays private; the site goes to the gh-pages branch of the public repo (its Pages serve that branch).
+      - uses: peaceiris/actions-gh-pages@v4
+        if: github.ref == 'refs/heads/main'
         with:
-          path: site
-
-  deploy:
-    # GitHub Pages of a private repo need a paid plan: until the repo is public, the build only checks.
-    if: github.ref == 'refs/heads/main' && !github.event.repository.private
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          deploy_key: ${{ secrets.PAGES_DEPLOY_KEY }}
+          external_repository: ${{ env.PAGES_REPO }}
+          publish_branch: gh-pages
+          publish_dir: site
+          force_orphan: true
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          full_commit_message: Site of ${{ github.sha }}

@@ -93,7 +93,7 @@ come only with a checkout; without them the check skill verifies the model and t
 Developers of the skills use a checkout instead (`git pull` to update; the skills are symlinks into it):
 
 ```sh
-git clone https://github.com/OctoOsmo/service-visualizer.git
+git clone https://github.com/OctoOsmo/service-visualizer-src.git
 cd service-visualizer && npm install && npm run install-skill
 ```
 
@@ -119,7 +119,8 @@ Open `/?model=<name>` to pick a model (default `order-service`); `&debug` expose
 the repos given (`<repo>/docs/architecture`).
 
 GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.1.<run number>` and,
-on `main`, publishes GitHub Pages: the viewer with the example model at [https://octoosmo.github.io/service-visualizer/](https://octoosmo.github.io/service-visualizer/) and the plugin repository
+on `main`, pushes the site to the `gh-pages` branch of the public repo [OctoOsmo/service-visualizer](https://github.com/OctoOsmo/service-visualizer)
+(a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://octoosmo.github.io/service-visualizer/](https://octoosmo.github.io/service-visualizer/) and the plugin repository
 at `/plugin` (`scripts/plugin-repo.mjs` writes `updatePlugins.xml` and the page).
 
 ## Model

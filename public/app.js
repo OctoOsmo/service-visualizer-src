@@ -946,8 +946,10 @@ async function start(model) {
   // The map and zoom buttons sit just above the legend, whose height depends on the window width.
   const placeCorner = () => {
     const lg = document.getElementById('legend');
-    // A collapsed legend is a small button on the left, so the corner goes down to the edge.
-    document.getElementById('corner').style.bottom = lg.classList.contains('collapsed') ? '14px' : `${innerHeight - lg.getBoundingClientRect().top + 10}px`;
+    // A collapsed legend is a small button on the left, so the corner and the panel go down to the edge.
+    const collapsed = lg.classList.contains('collapsed');
+    document.getElementById('corner').style.bottom = collapsed ? '14px' : `${innerHeight - lg.getBoundingClientRect().top + 10}px`;
+    document.getElementById('panel').style.bottom = collapsed ? '14px' : `${innerHeight - lg.getBoundingClientRect().top + 8}px`;
   };
   function drawMinimap() {
     if (mini.classList.contains('collapsed')) return;
@@ -1354,6 +1356,12 @@ async function start(model) {
   document.querySelectorAll('[data-level]').forEach(b => { b.onclick = () => flyToLevel(+b.dataset.level); });
   document.getElementById('zoom-in').onclick = () => { const v = viewport(); flyTo((v.x + v.w / 2 - view.x) / view.k, (v.y + v.h / 2 - view.y) / view.k, view.k * 1.6, 350); };
   document.getElementById('zoom-out').onclick = () => { const v = viewport(); flyTo((v.x + v.w / 2 - view.x) / view.k, (v.y + v.h / 2 - view.y) / view.k, view.k / 1.6, 350); };
+  // The site publishes the plugin next to the viewer; locally and in the plugin's own copy there is none.
+  fetch('plugin/updatePlugins.xml', { method: 'HEAD' }).then((r) => {
+    if (!r.ok) return;
+    document.getElementById('get-plugin').hidden = false;
+    fitFlows();
+  }, () => {});
   document.getElementById('fullscreen').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
   addEventListener('keydown', e => {
     if (e.target.closest('input, textarea')) return;

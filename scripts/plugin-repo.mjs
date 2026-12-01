@@ -143,6 +143,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
     <a href="${readme}">README</a>
     <a href="../">Diagrams</a>
     <a href="updatePlugins.xml">updatePlugins.xml</a>
+    <a href="https://osmosoft.app/">osmosoft</a>
   </footer>
 </main>
 <script>

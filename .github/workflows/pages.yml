@@ -14,6 +14,8 @@ permissions:
 env:
   # The public repo whose GitHub Pages serve the site.
   PAGES_REPO: ${{ github.repository_owner }}/service-visualizer
+  # The site's own domain (a CNAME to octoosmo.github.io in Cloudflare); the old github.io address redirects to it.
+  PAGES_DOMAIN: visualizer.osmosoft.app
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -51,8 +53,7 @@ jobs:
       - name: Build the site
         run: |
           npm run -s build-site -- site
-          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          node scripts/plugin-repo.mjs intellij-plugin/build/distributions/*.zip site/plugin "https://$owner.github.io/${PAGES_REPO#*/}/plugin"
+          node scripts/plugin-repo.mjs intellij-plugin/build/distributions/*.zip site/plugin "https://$PAGES_DOMAIN/plugin"
           # The site repo's front page on GitHub.
           cp README.md site/
       # The code stays private; the site goes to the gh-pages branch of the public repo (its Pages serve that branch).
@@ -63,6 +64,7 @@ jobs:
           external_repository: ${{ env.PAGES_REPO }}
           publish_branch: gh-pages
           publish_dir: site
+          cname: ${{ env.PAGES_DOMAIN }}
           force_orphan: true
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com

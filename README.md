@@ -41,8 +41,8 @@ plugin shows it next to the code, checks it against the code and runs the agent.
 ## IntelliJ plugin
 
 **Install:** *Settings → Plugins → ⚙ → Manage Plugin Repositories…*, add
-`https://octoosmo.github.io/service-visualizer/plugin/updatePlugins.xml`, then install *Service Visualizer* from *Marketplace*; the IDE offers new versions
-itself. Or download the zip from the [plugin page](https://octoosmo.github.io/service-visualizer/plugin/) and use *Install Plugin from Disk…*.
+`https://visualizer.osmosoft.app/plugin/updatePlugins.xml`, then install *Service Visualizer* from *Marketplace*; the IDE offers new versions
+itself. Or download the zip from the [plugin page](https://visualizer.osmosoft.app/plugin/) and use *Install Plugin from Disk…*.
 
 `intellij-plugin/` adds a **Service Diagram** tool window (bottom right: its button sits at the bottom of the right toolbar) that shows the diagram of the open project:
 every `docs/architecture/` folder with `.c4` files under a content root (or one folder below it). It redraws as you
@@ -120,7 +120,7 @@ the repos given (`<repo>/docs/architecture`).
 
 GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.1.<run number>` and,
 on `main`, pushes the site to the `gh-pages` branch of the public repo [OctoOsmo/service-visualizer](https://github.com/OctoOsmo/service-visualizer)
-(a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://octoosmo.github.io/service-visualizer/](https://octoosmo.github.io/service-visualizer/) and the plugin repository
+(a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://visualizer.osmosoft.app/](https://visualizer.osmosoft.app/) and the plugin repository
 at `/plugin` (`scripts/plugin-repo.mjs` writes `updatePlugins.xml` and the page).
 
 ## Model

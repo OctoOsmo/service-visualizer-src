@@ -72,20 +72,24 @@ jobs:
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com
           full_commit_message: Site of ${{ github.sha }}
-      # The skills with the tools they run (the plugin's kit) go to the main branch of the public repo SKILLS_REPO.
-      - name: Assemble the skills repo
-        run: |
-          cp -r intellij-plugin/build/plugin-assets/service-visualizer/kit skills
-          rm skills/files.txt
-          cp skills-repo/README.md skills-repo/install.sh skills-repo/package.json skills/
-      - uses: peaceiris/actions-gh-pages@v4
+      # The skills with the tools they run (the plugin's kit) go to the main branch of the public repo SKILLS_REPO, one
+      # commit per change so `git pull` updates them. Plain git: a second actions-gh-pages in one job clashes on ssh-agent.
+      - name: Publish the skills
         if: github.ref == 'refs/heads/main'
-        with:
-          deploy_key: ${{ secrets.SKILLS_DEPLOY_KEY }}
-          external_repository: ${{ env.SKILLS_REPO }}
-          publish_branch: main
-          publish_dir: skills
-          enable_jekyll: true
-          user_name: github-actions[bot]
-          user_email: 41898282+github-actions[bot]@users.noreply.github.com
-          full_commit_message: Skills of ${{ github.sha }}
+        env:
+          SKILLS_DEPLOY_KEY: ${{ secrets.SKILLS_DEPLOY_KEY }}
+        run: |
+          key="$RUNNER_TEMP/skills_key"
+          (umask 077; printf '%s\n' "$SKILLS_DEPLOY_KEY" > "$key")
+          export GIT_SSH_COMMAND="ssh -F /dev/null -i $key -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=accept-new"
+          git clone -q "git@github.com:$SKILLS_REPO.git" "$RUNNER_TEMP/skills"
+          cd "$RUNNER_TEMP/skills"
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r "$GITHUB_WORKSPACE/intellij-plugin/build/plugin-assets/service-visualizer/kit/." .
+          rm files.txt
+          cp "$GITHUB_WORKSPACE"/skills-repo/{README.md,install.sh,package.json} .
+          git add -A
+          if git diff --cached --quiet; then echo "skills unchanged"; exit 0; fi
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -qm "Skills of $GITHUB_SHA"
+          git push -q origin HEAD:main

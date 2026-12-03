@@ -1,0 +1,9 @@
+{
+  "name": "service-diagram-skills",
+  "private": true,
+  "description": "Agent skills that draw and check service diagrams (LikeC4) for Service Visualizer.",
+  "type": "module",
+  "scripts": {
+    "lint-model": "node tools/lint-model.mjs"
+  }
+}

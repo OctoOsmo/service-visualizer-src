@@ -1,5 +1,6 @@
 # Checks the models and the viewer, builds the IntelliJ plugin and, on main, publishes the site to the Pages of the public
-# repo PAGES_REPO: the viewer with the example model at /, the plugin repository for the IDE at /plugin (updatePlugins.xml, the zip and its page).
+# repo PAGES_REPO: the viewer with the example model at /, the plugin repository for the IDE at /plugin (updatePlugins.xml, the zip and its page),
+# and the diagram skills to the public repo SKILLS_REPO.
 name: Build and publish
 
 on:
@@ -16,6 +17,8 @@ env:
   PAGES_REPO: ${{ github.repository_owner }}/service-visualizer
   # The site's own domain (a CNAME to octoosmo.github.io in Cloudflare); the old github.io address redirects to it.
   PAGES_DOMAIN: visualizer.osmosoft.app
+  # The public repo the diagram skills are published to.
+  SKILLS_REPO: ${{ github.repository_owner }}/service-diagram-skills
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -69,3 +72,20 @@ jobs:
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com
           full_commit_message: Site of ${{ github.sha }}
+      # The skills with the tools they run (the plugin's kit) go to the main branch of the public repo SKILLS_REPO.
+      - name: Assemble the skills repo
+        run: |
+          cp -r intellij-plugin/build/plugin-assets/service-visualizer/kit skills
+          rm skills/files.txt
+          cp skills-repo/README.md skills-repo/install.sh skills-repo/package.json skills/
+      - uses: peaceiris/actions-gh-pages@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          deploy_key: ${{ secrets.SKILLS_DEPLOY_KEY }}
+          external_repository: ${{ env.SKILLS_REPO }}
+          publish_branch: main
+          publish_dir: skills
+          enable_jekyll: true
+          user_name: github-actions[bot]
+          user_email: 41898282+github-actions[bot]@users.noreply.github.com
+          full_commit_message: Skills of ${{ github.sha }}

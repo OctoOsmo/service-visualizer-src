@@ -35,7 +35,8 @@ Click anything for details; links in the panel jump to the neighbour.
 ![order-service, the "Place an order" flow](scripts/plugin-page/screenshot.png)
 
 The diagram is a [LikeC4](https://likec4.dev) model kept in the service repo (`docs/architecture/*.c4`). AI agents
-(Claude Code, Copilot CLI, Codex, Junie) draw and update it from the code with the skills in `skill/`; the IntelliJ
+(Claude Code, Copilot CLI, Codex, Junie) draw and update it from the code with the skills in `skill/` (also published on their own in
+[service-diagram-skills](https://github.com/OctoOsmo/service-diagram-skills)); the IntelliJ
 plugin shows it next to the code, checks it against the code and runs the agent.
 
 ## IntelliJ plugin
@@ -90,7 +91,8 @@ unpacks them into `~/.service-visualizer` and symlinks (on Windows copies) each 
 kit is refreshed before every agent run, so it follows plugin updates. Screenshots (`npm run snapshot`, needs Chrome)
 come only with a checkout; without them the check skill verifies the model and the code only.
 
-Developers of the skills use a checkout instead (`git pull` to update; the skills are symlinks into it):
+Without the plugin, install the skills from [service-diagram-skills](https://github.com/OctoOsmo/service-diagram-skills)
+(the same kit, `git clone` + `install.sh`). Developers of the skills use a checkout instead (`git pull` to update; the skills are symlinks into it):
 
 ```sh
 git clone https://github.com/OctoOsmo/service-visualizer-src.git
@@ -121,7 +123,9 @@ the repos given (`<repo>/docs/architecture`).
 GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.1.<run number>` and,
 on `main`, pushes the site to the `gh-pages` branch of the public repo [OctoOsmo/service-visualizer](https://github.com/OctoOsmo/service-visualizer)
 (a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://visualizer.osmosoft.app/](https://visualizer.osmosoft.app/) and the plugin repository
-at `/plugin` (`scripts/plugin-repo.mjs` writes `updatePlugins.xml` and the page).
+at `/plugin` (`scripts/plugin-repo.mjs` writes `updatePlugins.xml` and the page). It also pushes the plugin's skill kit with
+`skills-repo/` (README, `install.sh`) to the `main` branch of the public repo
+[OctoOsmo/service-diagram-skills](https://github.com/OctoOsmo/service-diagram-skills) (deploy key in `SKILLS_DEPLOY_KEY`).
 
 ## Model
 

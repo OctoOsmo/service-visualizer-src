@@ -41,5 +41,6 @@ model and the code only.
 
 ## View the diagram
 
-- In the browser: open the [viewer](https://visualizer.osmosoft.app/) and drop the `docs/architecture` folder on it.
-- In IntelliJ IDEA: the [Service Visualizer plugin](https://visualizer.osmosoft.app/plugin/).
+- In IntelliJ IDEA: the [Service Visualizer plugin](https://visualizer.osmosoft.app/plugin/) shows the diagram of the open
+  project and redraws it as you edit.
+- In the browser: the [viewer](https://visualizer.osmosoft.app/) shows the example diagrams.

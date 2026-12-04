@@ -2,7 +2,6 @@ package app.osmosoft.servicevisualizer
 
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.SystemInfo
-import com.intellij.ui.scroll.TouchScrollUtil
 import java.awt.MouseInfo
 import java.awt.Point
 import java.awt.event.MouseWheelEvent
@@ -49,7 +48,7 @@ internal object MacTrackpad {
             if (LOG.isDebugEnabled) LOG.debug("wheel $r shift=${e.isShiftDown} trackpad=$trackpad")
             val d = r * PIXELS_PER_UNIT
             val w = Wheel(e.x, e.y, if (e.isShiftDown) d else 0.0, if (e.isShiftDown) 0.0 else d, e.isControlDown, e.isMetaDown,
-                trackpad || TouchScrollUtil.isTouchScroll(e))
+                trackpad)
             if (send(w)) e.consume()
         }
     }

@@ -79,7 +79,7 @@ The plugin also uses the IDE's code analysis (Java/Spring, when the Java plugin 
 
 | What | Needed for | Check | If missing |
 |---|---|---|---|
-| IntelliJ IDEA 2025.2+ (JCEF; Java plugin for Code Check) | the plugin | *Help → About* | — |
+| IntelliJ IDEA 2025.3+ (JCEF; Java plugin for Code Check) | the plugin | *Help → About* | — |
 | Node.js 18+ (found on `PATH`, Homebrew, asdf, volta or nvm) | drawing the diagram | `node --version` | the tool window says Node is missing or too old |
 | Claude Code (`claude`), Copilot CLI (`copilot`), Codex (`codex`) or Junie (`junie`) | Update with Agent | `claude --version` / `copilot --version` / … | the wand says none is on the `PATH`; set the command in the settings |
 | service-diagram skills in `~/.<agent>/skills` (`.claude`, `.copilot`, `.codex`, `.junie`) | Update with Agent | `ls ~/.copilot/skills ~/.claude/skills` | the wand offers to install them; or *Install Skills* in the settings |

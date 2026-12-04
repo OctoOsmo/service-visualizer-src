@@ -14,7 +14,7 @@ import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
-import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
@@ -351,7 +351,7 @@ object Agent {
         NotificationGroupManager.getInstance().getNotificationGroup(NOTIFICATIONS)
             .createNotification(title, text, type)
             .addAction(NotificationAction.createSimple("Open Log") {
-                LocalFileSystem.getInstance().refreshAndFindFileByNioFile(log)?.let { FileEditorManager.getInstance(project).openFile(it, true) }
+                LocalFileSystem.getInstance().refreshAndFindFileByNioFile(log)?.let { OpenFileDescriptor(project, it).navigate(true) }
             })
             .notify(project)
     }

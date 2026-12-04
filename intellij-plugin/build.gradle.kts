@@ -29,7 +29,7 @@ dependencies {
 
 intellijPlatform {
     pluginConfiguration {
-        ideaVersion { sinceBuild = "252" }
+        ideaVersion { sinceBuild = "253" }
         changeNotes = providers.fileContents(layout.projectDirectory.file("CHANGES.html")).asText
     }
     buildSearchableOptions = false

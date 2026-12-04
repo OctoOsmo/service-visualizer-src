@@ -131,7 +131,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
   <h2>Requirements</h2>
   <div class="card" style="padding:4px 8px">
     <table>
-      <tr><td>IntelliJ IDEA 2025.2 or newer</td><td>with JCEF (the bundled JetBrains Runtime has it)</td></tr>
+      <tr><td>IntelliJ IDEA 2025.3 or newer</td><td>with JCEF (the bundled JetBrains Runtime has it)</td></tr>
       <tr><td>Node.js 18 or newer</td><td>converts the diagrams; on the <code>PATH</code></td></tr>
       <tr><td>Java plugin</td><td>optional, for Code Check (bundled in IntelliJ IDEA)</td></tr>
       <tr><td>claude, copilot, codex or junie</td><td>optional, for Update with Agent; the plugin installs its skills</td></tr>

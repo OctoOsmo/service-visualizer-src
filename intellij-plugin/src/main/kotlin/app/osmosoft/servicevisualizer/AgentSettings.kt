@@ -56,6 +56,9 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
         var args by map<String, String>()
         var autoCheck by property(true)
         var flowSort by string()
+
+        /** A change inside one of the maps, which the map properties do not count themselves. */
+        fun changed() = incrementModificationCount()
     }
 
     /** Show the agent dialog before each run; otherwise [agent] runs straight away. */
@@ -95,7 +98,7 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
         val v = value.trim()
         if (v == map[cli.name].orEmpty()) return
         if (v.isEmpty()) map.remove(cli.name) else map[cli.name] = v
-        state.intIncrementModificationCount()
+        state.changed()
     }
 
     var agent: String?

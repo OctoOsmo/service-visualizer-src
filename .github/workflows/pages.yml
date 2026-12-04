@@ -1,6 +1,6 @@
 # Checks the models and the viewer, builds the IntelliJ plugin and, on main, publishes the site to the Pages of the public
 # repo PAGES_REPO: the viewer with the example model at /, the plugin repository for the IDE at /plugin (updatePlugins.xml, the zip and its page),
-# and the diagram skills to the public repo SKILLS_REPO.
+# the diagram skills to the public repo SKILLS_REPO, and the plugin to JetBrains Marketplace.
 name: Build and publish
 
 on:
@@ -52,7 +52,7 @@ jobs:
           for f in models/*.c4; do s=$(basename "$f" .c4); [ "$s" = specification ] || npm run -s lint-model -- "$s"; done
       - name: Build the plugin
         working-directory: intellij-plugin
-        run: ./gradlew --no-daemon test buildPlugin -PpluginVersion=0.1.${{ github.run_number }}
+        run: ./gradlew --no-daemon test buildPlugin -PpluginVersion=0.2.${{ github.run_number }}
       - name: Build the site
         run: |
           npm run -s build-site -- site
@@ -93,3 +93,17 @@ jobs:
           git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
             commit -qm "Skills of $GITHUB_SHA"
           git push -q origin HEAD:main
+      # JetBrains Marketplace: signed with the certificate in CERTIFICATE_CHAIN / PRIVATE_KEY, uploaded with PUBLISH_TOKEN.
+      # Skipped until PUBLISH_TOKEN is set (the first version is uploaded by hand on plugins.jetbrains.com). Runs last: it
+      # adds the signed zip to build/distributions, which the site step above globs.
+      - name: Publish the plugin to Marketplace
+        if: github.ref == 'refs/heads/main'
+        working-directory: intellij-plugin
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+          PRIVATE_KEY_PASSWORD: ${{ secrets.PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$PUBLISH_TOKEN" ]; then echo "PUBLISH_TOKEN not set, skipping"; exit 0; fi
+          ./gradlew --no-daemon publishPlugin -PpluginVersion=0.2.${{ github.run_number }}

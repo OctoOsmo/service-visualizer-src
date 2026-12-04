@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser

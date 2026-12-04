@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase

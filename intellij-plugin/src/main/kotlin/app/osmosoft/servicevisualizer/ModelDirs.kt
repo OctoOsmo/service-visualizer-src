@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir

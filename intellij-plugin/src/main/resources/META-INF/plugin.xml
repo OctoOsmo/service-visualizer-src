@@ -1,15 +1,33 @@
 <idea-plugin>
-    <id>io.github.octoosmo.service-visualizer</id>
+    <id>app.osmosoft.service-visualizer</id>
     <name>Service Visualizer</name>
-    <vendor>OctoOsmo</vendor>
+    <vendor url="https://osmosoft.app" email="contact@osmosoft.app">OsmoSoft</vendor>
     <description><![CDATA[
-    Shows the service diagram of the open project: where data comes from, where it goes and how it is processed, with
-    zoom from the overview down to the details of each component.<br>
-    Diagrams are the LikeC4 files in <code>docs/architecture/*.c4</code>; the <b>Service Diagram</b> tool window
-    redraws them as you edit, unsaved text included. Needs Node.js 18 or newer on the machine.<br>
-    Source paths open the code; the <b>Code Check</b> button lists what the IDE's analysis of the Java code finds that the
-    diagram misses, and <b>Update with Agent</b> has an AI agent (Claude Code, Copilot CLI, Codex or Junie) redo the diagram
-    (prompts in Settings | Tools | Service Visualizer).
+    <p>A zoomable map of how a backend service works: where data comes in, how it is processed and where it goes.
+    Zoom from the service and its neighbours (callers, queues, databases, downstream APIs) down to each component's
+    rules, and highlight any end-to-end flow.</p>
+
+    <p>The diagram is a <a href="https://likec4.dev">LikeC4</a> model kept in the repo, <code>docs/architecture/*.c4</code>.
+    The <b>Service Diagram</b> tool window draws it and redraws it as you edit, unsaved text included.</p>
+
+    <ul>
+      <li><b>Navigation:</b> source paths in the diagram open the code.</li>
+      <li><b>Code Check</b> lists what the IDE's analysis of the Java code finds that the diagram misses: endpoints,
+      listeners, scheduled jobs, outbound clients.</li>
+      <li><b>Update with Agent</b> has an AI agent you already have installed (Claude Code, GitHub Copilot CLI, Codex or Junie)
+      draw or update the diagram from the code, following the
+      <a href="https://github.com/OctoOsmo/service-diagram-skills">service-diagram skills</a>.</li>
+    </ul>
+
+    <p><b>What runs on your machine.</b> The plugin needs Node.js 18 or newer to read the model; the viewer runs
+    inside the IDE on <code>127.0.0.1</code>. Update with Agent runs only when you click it, in the project
+    folder, without asking for each step: Claude Code may edit files and run shell commands, Copilot CLI may use all its tools,
+    Codex writes only inside the project. Prompts and extra arguments are in <i>Settings | Tools | Service Visualizer</i>.
+    Before the first run the plugin asks to install its skills into <code>~/.service-visualizer</code> and link them into
+    the skills folders of your agents (<code>~/.claude</code>, <code>~/.copilot</code>, <code>~/.codex</code>,
+    <code>~/.junie</code>); your own skills of the same name are kept.</p>
+
+    <p>Open source, MIT license. <a href="https://visualizer.osmosoft.app/">Live example</a></p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -20,16 +38,16 @@
     <depends optional="true" config-file="service-visualizer-java.xml">com.intellij.java</depends>
 
     <extensionPoints>
-        <extensionPoint qualifiedName="io.github.octoosmo.service-visualizer.codeFacts"
-                        interface="io.github.octoosmo.servicevisualizer.CodeFactsProvider" dynamic="true"/>
+        <extensionPoint qualifiedName="app.osmosoft.service-visualizer.codeFacts"
+                        interface="app.osmosoft.servicevisualizer.CodeFactsProvider" dynamic="true"/>
     </extensionPoints>
 
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Service Diagram" anchor="bottom" secondary="true" icon="/icons/serviceDiagram.svg"
-                    factoryClass="io.github.octoosmo.servicevisualizer.DiagramToolWindowFactory"/>
+                    factoryClass="app.osmosoft.servicevisualizer.DiagramToolWindowFactory"/>
         <notificationGroup id="Service Visualizer" displayType="BALLOON"/>
-        <applicationService serviceImplementation="io.github.octoosmo.servicevisualizer.AgentSettings"/>
-        <applicationConfigurable parentId="tools" id="io.github.octoosmo.service-visualizer" displayName="Service Visualizer"
-                                 instance="io.github.octoosmo.servicevisualizer.AgentConfigurable"/>
+        <applicationService serviceImplementation="app.osmosoft.servicevisualizer.AgentSettings"/>
+        <applicationConfigurable parentId="tools" id="app.osmosoft.service-visualizer" displayName="Service Visualizer"
+                                 instance="app.osmosoft.servicevisualizer.AgentConfigurable"/>
     </extensions>
 </idea-plugin>

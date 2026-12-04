@@ -5,7 +5,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.20.1"
 }
 
-group = "io.github.octoosmo"
+group = "app.osmosoft"
 version = providers.gradleProperty("pluginVersion").get()
 
 kotlin { jvmToolchain(21) }
@@ -30,8 +30,21 @@ dependencies {
 intellijPlatform {
     pluginConfiguration {
         ideaVersion { sinceBuild = "252" }
+        changeNotes = providers.fileContents(layout.projectDirectory.file("CHANGES.html")).asText
     }
     buildSearchableOptions = false
+    // CI secrets; without them signPlugin and publishPlugin are skipped (see .github/workflows/pages.yml).
+    signing {
+        certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
+        privateKey = providers.environmentVariable("PRIVATE_KEY")
+        password = providers.environmentVariable("PRIVATE_KEY_PASSWORD")
+    }
+    publishing {
+        token = providers.environmentVariable("PUBLISH_TOKEN")
+    }
+    pluginVerification {
+        ides { recommended() }
+    }
 }
 
 // The viewer and the converter come from the Node project one level up (scripts/build-plugin-assets.mjs).
@@ -47,7 +60,10 @@ val buildAssets by tasks.registering(Exec::class) {
     workingDir = root
     commandLine("node", "scripts/build-plugin-assets.mjs", assetsDir.get().dir("service-visualizer").asFile.absolutePath)
 }
-tasks.processResources { from(buildAssets) }
+tasks.processResources {
+    from(buildAssets)
+    from(rootDir.parentFile.resolve("LICENSE")) { into("META-INF") }
+}
 
 // The sandbox IDE logs the viewer's requests (idea.log), handy to see what the embedded browser loads.
-tasks.runIde { jvmArgs("-Didea.log.debug.categories=#io.github.octoosmo.servicevisualizer", "-Dide.browser.jcef.debug.port=9229") }
+tasks.runIde { jvmArgs("-Didea.log.debug.categories=#app.osmosoft.servicevisualizer", "-Dide.browser.jcef.debug.port=9229") }

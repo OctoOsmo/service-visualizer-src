@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service

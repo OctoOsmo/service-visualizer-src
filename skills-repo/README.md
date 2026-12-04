@@ -44,3 +44,8 @@ model and the code only.
 - In IntelliJ IDEA: the [Service Visualizer plugin](https://visualizer.osmosoft.app/plugin/) shows the diagram of the open
   project and redraws it as you edit.
 - In the browser: the [viewer](https://visualizer.osmosoft.app/) shows the example diagrams.
+
+## License
+
+MIT, see [LICENSE](LICENSE). `tools/lint-model.mjs` bundles npm packages under their own licenses, listed in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

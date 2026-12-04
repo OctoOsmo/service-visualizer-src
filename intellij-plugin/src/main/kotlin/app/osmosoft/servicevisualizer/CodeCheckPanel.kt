@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionManager

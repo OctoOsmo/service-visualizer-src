@@ -174,3 +174,9 @@ A real `models/<name>.json` file, if present, is served as is.
 The layout of the components is computed by ELK (layered); externals are placed in columns around the box.
 `models/order-service.c4` is a made-up example (the order service of an online bookshop) and the reference model the
 skills follow.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The plugin bundles third-party npm packages under their own licenses (MIT, ISC, BSD-3-Clause,
+Apache-2.0, and elkjs under EPL-2.0); `scripts/third-party-notices.mjs` lists them in the plugin as
+`service-visualizer/THIRD-PARTY-NOTICES.txt`.

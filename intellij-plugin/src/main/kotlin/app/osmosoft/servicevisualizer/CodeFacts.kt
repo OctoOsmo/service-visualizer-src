@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.project.Project
@@ -24,6 +24,6 @@ interface CodeFactsProvider {
     fun collect(project: Project, root: VirtualFile): List<CodeUnit>
 
     companion object {
-        val EP = ExtensionPointName<CodeFactsProvider>("io.github.octoosmo.service-visualizer.codeFacts")
+        val EP = ExtensionPointName<CodeFactsProvider>("app.osmosoft.service-visualizer.codeFacts")
     }
 }

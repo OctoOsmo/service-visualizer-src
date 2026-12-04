@@ -1,4 +1,4 @@
-package io.github.octoosmo.servicevisualizer
+package app.osmosoft.servicevisualizer
 
 import com.intellij.ide.highlighter.JavaFileType
 import com.intellij.openapi.project.Project

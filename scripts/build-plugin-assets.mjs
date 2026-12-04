@@ -7,6 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { build } from 'esbuild';
+import { thirdPartyNotices } from './third-party-notices.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] || 'plugin-assets');
@@ -47,6 +48,16 @@ fs.writeFileSync(path.join(kit, 'package.json'), JSON.stringify({
   type: 'module',
   scripts: { 'lint-model': 'node tools/lint-model.mjs' },
 }, null, 2) + '\n');
+// Licenses of the bundled npm packages: all of them for the plugin, the lint's for the kit (published on its own too).
+const lintEntry = { entry: path.join(root, 'scripts', 'lint-model.mjs'), platform: 'node' };
+await thirdPartyNotices([
+  { entry: path.join(root, 'reactflow-spike', 'src', 'main.jsx'), platform: 'browser' },
+  { entry: path.join(root, 'scripts', 'plugin-convert.mjs'), platform: 'node' },
+  lintEntry,
+], path.join(out, 'THIRD-PARTY-NOTICES.txt'));
+await thirdPartyNotices([lintEntry], path.join(kit, 'THIRD-PARTY-NOTICES.txt'));
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(kit, 'LICENSE'));
+
 const files = [];
 const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).forEach(e => {
   const p = path.join(dir, e.name);

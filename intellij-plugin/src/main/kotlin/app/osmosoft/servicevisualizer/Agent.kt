@@ -11,7 +11,8 @@ import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.PathManager
-import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.util.Computable
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
@@ -110,16 +111,16 @@ object Agent {
     class Target(val root: VirtualFile, val service: String?, val findings: List<Finding>)
 
     /** The service's repo, or the project's when no diagram is shown. */
-    fun target(project: Project, service: String?): Target? = ReadAction.compute<Target?, RuntimeException> {
+    fun target(project: Project, service: String?): Target? = ApplicationManager.getApplication().runReadAction(Computable {
         val root = service?.let { Navigation.repoRoot(project, it) }
         when {
             root != null -> Target(root, service, project.service<CodeCheckService>().findings(service).filter { it.kind != Finding.Kind.NOT_ANALYSED })
             else -> project.guessProjectDir()?.let { Target(it, null, emptyList()) }
         }
-    }
+    })
 
     fun isRunning(project: Project, service: String?): Boolean = running.isNotEmpty() &&
-        ReadAction.compute<VirtualFile?, RuntimeException> { service?.let { Navigation.repoRoot(project, it) } ?: project.guessProjectDir() }?.path in running
+        ApplicationManager.getApplication().runReadAction(Computable { service?.let { Navigation.repoRoot(project, it) } ?: project.guessProjectDir() })?.path in running
 
     /** The prompt from the template in the settings: `{repo}`, `{service}` and `{findings}` are filled in. */
     fun prompt(t: Target): String {

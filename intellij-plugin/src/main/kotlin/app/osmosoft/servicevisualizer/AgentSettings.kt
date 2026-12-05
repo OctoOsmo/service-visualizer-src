@@ -11,7 +11,7 @@ import com.intellij.openapi.project.ProjectManager
 import java.io.File
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
-import com.intellij.ui.SimpleListCellRenderer
+import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.Align
 import com.intellij.ui.dsl.builder.AlignX
@@ -144,7 +144,7 @@ class AgentConfigurable : BoundConfigurable("Service Visualizer") {
         val settings = AgentSettings.get()
         group("Diagram Agent") {
             row("Agent:") {
-                comboBox(Agent.Cli.entries, SimpleListCellRenderer.create("") { it.title })
+                comboBox(Agent.Cli.entries, textListCellRenderer { it?.title })
                     .bindItem({ Agent.Cli.entries.firstOrNull { it.name == settings.agent } ?: Agent.Cli.entries.first() }, { settings.agent = it?.name })
             }
             row { checkBox("Ask which agent before each run").bindSelected(settings::ask) }
@@ -190,7 +190,7 @@ class AgentConfigurable : BoundConfigurable("Service Visualizer") {
         }
         group("Diagram Viewer") {
             row("Sort flows:") {
-                comboBox(FlowSort.entries, SimpleListCellRenderer.create("") { it.title })
+                comboBox(FlowSort.entries, textListCellRenderer { it?.title })
                     .bindItem({ settings.flowSort }, { settings.flowSort = it ?: FlowSort.NAME })
                     .comment("Unused flows go last, except in .c4 file order. Applies to the flow list and the number keys.")
             }

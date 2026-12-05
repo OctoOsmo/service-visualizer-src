@@ -4,7 +4,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.PathManager
-import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.util.Computable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.ProcessCanceledException
@@ -15,7 +16,7 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ModuleRootEvent
 import com.intellij.openapi.roots.ModuleRootListener
-import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
@@ -149,8 +150,8 @@ class DiagramService(private val project: Project) : Disposable {
      * diagram follows typing. The copies are small: only `docs/architecture`.
      */
     private fun mirror(): List<Mirror> {
-        val contents = ReadAction.compute<List<Pair<ModelDir, Map<String, ByteArray>>>, Exception> {
-            if (project.isDisposed) return@compute emptyList()
+        val contents = ApplicationManager.getApplication().runReadAction(Computable {
+            if (project.isDisposed) return@Computable emptyList()
             val docs = FileDocumentManager.getInstance()
             ModelDirs.find(project).map { md ->
                 val files = LinkedHashMap<String, ByteArray>()
@@ -164,8 +165,8 @@ class DiagramService(private val project: Project) : Disposable {
                 }
                 md to files
             }
-        }
-        FileUtil.delete(mirrorRoot)
+        })
+        NioFiles.deleteRecursively(mirrorRoot)
         return contents.mapIndexed { i, (md, files) ->
             val copy = mirrorRoot.resolve(i.toString())
             files.forEach { (rel, bytes) ->
@@ -179,7 +180,7 @@ class DiagramService(private val project: Project) : Disposable {
 
     override fun dispose() {
         listeners.clear()
-        FileUtil.delete(mirrorRoot)
+        NioFiles.deleteRecursively(mirrorRoot)
     }
 
     companion object {

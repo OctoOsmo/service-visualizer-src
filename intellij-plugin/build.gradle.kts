@@ -8,7 +8,11 @@ plugins {
 group = "app.osmosoft"
 version = providers.gradleProperty("pluginVersion").get()
 
-kotlin { jvmToolchain(21) }
+kotlin {
+    jvmToolchain(21)
+    // No bridges to the platform interfaces' default methods: the verifier counts them as overriding deprecated, experimental API.
+    compilerOptions { jvmDefault = org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode.NO_COMPATIBILITY }
+}
 
 repositories {
     mavenCentral()

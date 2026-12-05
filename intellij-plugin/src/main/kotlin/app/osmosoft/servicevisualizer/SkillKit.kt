@@ -2,6 +2,7 @@ package app.osmosoft.servicevisualizer
 
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.util.io.NioFiles
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -57,7 +58,7 @@ object SkillKit {
                 continue
             }
             Files.createDirectories(link.parent)
-            if (Files.isSymbolicLink(link) || broken) Files.delete(link) else if (Files.exists(link)) FileUtil.delete(link)
+            if (Files.isSymbolicLink(link) || broken) Files.delete(link) else if (Files.exists(link)) NioFiles.deleteRecursively(link)
             try {
                 Files.createSymbolicLink(link, target)
             } catch (e: Exception) {
@@ -89,7 +90,7 @@ object SkillKit {
     private fun extract(home: Path): Path {
         val kit = dir(home)
         val files = resource("files.txt").reader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
-        files.map { it.substringBefore('/') }.distinct().filter { '.' !in it }.forEach { FileUtil.delete(kit.resolve(it)) }
+        files.map { it.substringBefore('/') }.distinct().filter { '.' !in it }.forEach { NioFiles.deleteRecursively(kit.resolve(it)) }
         for (f in files) {
             val to = kit.resolve(f)
             Files.createDirectories(to.parent)

@@ -434,6 +434,20 @@ async function start(model) {
     const seg = Math.max(0, ...ls.map(labelW)) + 40;
     for (const l of ls) labelSlot[l.i] = { seg, dy: (texts.indexOf(l.label) - (texts.length - 1) / 2) * 32 };
   }
+  // Links between two neighbours (both ways) share one line; their distinct labels stack across it and the gap between
+  // the nodes grows to fit the stack.
+  const pairKey = (a, b) => [a, b].sort().join('\n');
+  const pairTexts = {};
+  for (const l of links) {
+    if (!l.label || isComp(l.from) || isComp(l.to) || l.from === svc.id || l.to === svc.id) continue;
+    const ts = (pairTexts[pairKey(l.from, l.to)] ||= []);
+    if (!ts.includes(l.label)) ts.push(l.label);
+  }
+  const pairGap = (a, b) => (b && pairTexts[pairKey(a, b)]?.length > 1 ? pairTexts[pairKey(a, b)].length * 32 + 32 : 0);
+  const pairDy = l => {
+    const ts = pairTexts[pairKey(l.from, l.to)] || [];
+    return (ts.indexOf(l.label) - (ts.length - 1) / 2) * 32;
+  };
   const columns = {};
   for (const n of externals) {
     if (!place[n.id]) continue;
@@ -461,7 +475,7 @@ async function start(model) {
         if (!p.anchor) continue;
         const a = rect[p.anchor], dir = a.want < box.y + box.h / 2 ? -1 : 1;
         p.dir = dir;
-        rect[n.id].want = a.want + dir * (a.h / 2 + rect[n.id].h / 2 + CHAIN_GAP) + dir * 0.01;
+        rect[n.id].want = a.want + dir * (a.h / 2 + rect[n.id].h / 2 + Math.max(CHAIN_GAP, pairGap(n.id, p.anchor))) + dir * 0.01;
       }
       nodes.sort((a, b) => rect[a.id].want - rect[b.id].want);
       let y = -Infinity;
@@ -469,7 +483,7 @@ async function start(model) {
       for (const n of nodes) {
         const r = rect[n.id], pad = Math.max(0, ((stackH[n.id] || 0) - r.h) / 2);
         r.y = Math.max(r.want - r.h / 2, y + pad);
-        y = r.y + r.h + pad + (place[n.id].anchor || nodes[nodes.indexOf(n) + 1] && place[nodes[nodes.indexOf(n) + 1].id].anchor ? CHAIN_GAP : 30);
+        y = r.y + r.h + pad + Math.max(place[n.id].anchor || nodes[nodes.indexOf(n) + 1] && place[nodes[nodes.indexOf(n) + 1].id].anchor ? CHAIN_GAP : 30, pairGap(n.id, nodes[nodes.indexOf(n) + 1]?.id));
       }
       const shift = nodes.reduce((acc, n) => acc + (rect[n.id].want - rect[n.id].h / 2 - rect[n.id].y), 0) / nodes.length;
       nodes.forEach(n => { rect[n.id].y += shift; });
@@ -731,7 +745,7 @@ async function start(model) {
           drawEdge(g, l, `M${A.x},${A.y} L${B.x},${B.y}`, [{ x, y: B.y + (down ? -10 : 10) }, B], { arrow: true, scale: 1.1 });
           if (l.label) {
             const lg = labelG(l);
-            drawPill(lg, x, (A.y + B.y) / 2, l, { size: F.edge, h: 26 });
+            drawPill(lg, x, (A.y + B.y) / 2 + pairDy(l), l, { size: F.edge, h: 26 });
             fade(lg, F.edge, 6, 9);
             capLast(lg, F.edge);
           }
@@ -744,7 +758,7 @@ async function start(model) {
         drawEdge(g, l, `M${A.x},${A.y} C${A.x + k},${A.y} ${B.x - k},${B.y} ${B.x},${B.y}`, [{ x: B.x - Math.sign(k) * 10, y: B.y }, B], { arrow: true, scale: 1.1 });
         if (l.label) {
           const lg = labelG(l);
-          drawPill(lg, (A.x + B.x) / 2, (A.y + B.y) / 2, l, { size: F.edge, h: 26 });
+          drawPill(lg, (A.x + B.x) / 2, (A.y + B.y) / 2 + pairDy(l), l, { size: F.edge, h: 26 });
           fade(lg, F.edge, 6, 9);
         capLast(lg, F.edge);
         }

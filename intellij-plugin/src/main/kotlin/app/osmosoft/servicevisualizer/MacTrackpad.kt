@@ -8,7 +8,6 @@ import java.awt.event.MouseWheelEvent
 import java.lang.reflect.Proxy
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
-import kotlin.math.abs
 import kotlin.math.exp
 
 /** Trackpad gestures on macOS, which the off-screen JCEF browser gets wrong or not at all. */
@@ -21,17 +20,15 @@ internal object MacTrackpad {
     /** A pause longer than this starts a new gesture. */
     private const val GESTURE_GAP_MS = 300L
 
-    /** A trackpad gesture opens with 0.1–0.2 of a unit; a mouse wheel, smooth-scrolling or not, with 0.7 or more. */
-    private const val TRACKPAD_START = 0.5
-
     /**
      * Two-finger scrolling: JCEF rounds the deltas to whole units of ten pixels, so the page sees coarse integer steps.
      * The wheel is taken here instead (consumed, so JCEF skips it) and handed on with its precise pixel deltas;
      * `send` returns false when the page cannot take it, which leaves the event to JCEF.
      *
      * Both a trackpad and a mouse wheel arrive as fractional rotations, and the scroll phase that tells them apart is not
-     * exposed, so each gesture is classified by its shape: a trackpad starts with a ramp of tiny steps and
-     * soon shows a horizontal component, while a mouse wheel starts with a bigger step and stays purely vertical.
+     * exposed. With smooth scrolling a mouse wheel even starts like a trackpad: 0.1 of a unit, then a ramp. What tells
+     * them apart is direction: a finger never moves straight, so a trackpad shows a horizontal component within its
+     * first few frames, while a wheel stays purely vertical. A gesture counts as a wheel until it moves sideways.
      */
     fun wheel(component: JComponent, send: (Wheel) -> Boolean) {
         if (!SystemInfo.isMac) return
@@ -41,7 +38,7 @@ internal object MacTrackpad {
             if (e.scrollType != MouseWheelEvent.WHEEL_UNIT_SCROLL) return@addMouseWheelListener
             val r = e.preciseWheelRotation
             if (r == 0.0) return@addMouseWheelListener
-            if (e.`when` - last > GESTURE_GAP_MS) trackpad = abs(r) < TRACKPAD_START
+            if (e.`when` - last > GESTURE_GAP_MS) trackpad = false
             last = e.`when`
             // macOS reports a horizontal swipe as a shifted wheel.
             if (e.isShiftDown) trackpad = true

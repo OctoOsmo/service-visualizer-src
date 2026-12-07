@@ -243,7 +243,8 @@ export default function App() {
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !geo) return;
-    let wheelPans = false, lastWheel = 0, gk = 1;
+    // gestureView: the viewport when the wheel gesture began, restored if a gesture taken for a mouse turns out a trackpad.
+    let wheelPans = false, lastWheel = 0, gk = 1, gestureView = null;
     // A mouse wheel moves in coarse notches; glide towards the target zoom instead of jumping.
     const glide = { k: 0, sx: 0, sy: 0, raf: 0 };
     const glideStep = () => {
@@ -266,12 +267,22 @@ export default function App() {
       cancelAnimationFrame(glide.raf);
       glide.raf = 0;
     };
-    // `touch`: set when the IDE sends the wheel, which tells a trackpad from a mouse itself.
+    // `touch`: set when the IDE sends the wheel, which tells a trackpad from a mouse itself. It can only tell once the
+    // trackpad moves sideways, a few frames in; the zoom those frames began is undone.
     const wheel = (e, touch) => {
       stop();
-      if (e.timeStamp - lastWheel > 250) wheelPans = false;
+      if (e.timeStamp - lastWheel > 250) {
+        wheelPans = false;
+        gestureView = rf.getViewport();
+      }
       lastWheel = e.timeStamp;
-      if (touch !== undefined) wheelPans = touch;
+      if (touch !== undefined) {
+        if (touch && !wheelPans && gestureView) {
+          stopGlide();
+          setView(gestureView.x, gestureView.y, gestureView.zoom);
+        }
+        wheelPans = touch;
+      }
       else if (e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY))) wheelPans = true;
       const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1;
       const v = rf.getViewport();

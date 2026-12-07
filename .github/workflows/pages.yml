@@ -96,8 +96,9 @@ jobs:
       # JetBrains Marketplace: signed with the certificate in CERTIFICATE_CHAIN / PRIVATE_KEY, uploaded with PUBLISH_TOKEN.
       # Skipped until PUBLISH_TOKEN is set (the first version is uploaded by hand on plugins.jetbrains.com). Runs last: it
       # adds the signed zip to build/distributions, which the site step above globs.
+      # A commit that changes no plugin code can say [skip marketplace] in its message: no new version to review.
       - name: Publish the plugin to Marketplace
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip marketplace]')
         working-directory: intellij-plugin
         env:
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}

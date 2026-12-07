@@ -1,5 +1,5 @@
-// Makes a custom IntelliJ plugin repository from the built plugin: the zip, updatePlugins.xml (the IDE reads it to
-// install and update the plugin) and an index.html that presents the plugin and how to install it.
+// Makes the plugin page from the built plugin: an index.html that presents the plugin and how to install it (from
+// JetBrains Marketplace), the zip, and updatePlugins.xml, kept for installs that added this page as a custom repository.
 // Usage: node scripts/plugin-repo.mjs <plugin.zip> <out dir> <url of the out dir>
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -22,7 +22,6 @@ const description = tag('description')?.replace(/^<!\[CDATA\[|\]\]>$/g, '').trim
 if (!id || !name || !sinceBuild || !version) throw new Error(`cannot read the plugin id, name, since-build or version (${file})`);
 
 const url = base.replace(/\/+$/, '');
-const repoXml = `${url}/updatePlugins.xml`;
 const built = new Date().toISOString().slice(0, 10);
 const lead = description?.split(/<br\s*\/?>/)[0].trim() ?? '';
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -76,9 +75,6 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
   .card ol { margin: 0; padding-left: 20px; color: #cbd5e1; }
   .card li + li { margin-top: 8px; }
   .tag { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
-  .copy { display: flex; gap: 8px; margin: 8px 0 0; }
-  .copy code { flex: 1; padding: 8px 10px; overflow-x: auto; white-space: nowrap; }
-  .copy .btn { padding: 6px 12px; font-size: 13px; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
   td:first-child { white-space: nowrap; }
@@ -90,7 +86,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
   <div class="meta"><span class="pill">v${esc(version)}</span>built ${built} · ${esc(vendor ?? '')}</div>
   <p class="lead">${lead}</p>
   <div class="actions">
-    <a class="btn primary" href="#install">Install</a>
+    <a class="btn primary" href="https://plugins.jetbrains.com/plugin/36843-service-visualizer">Get from Marketplace</a>
     <a class="btn" href="${esc(file)}">Download zip</a>
     <a class="btn" href="../">Browse the diagrams</a>
   </div>
@@ -113,11 +109,10 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
 
   <h2 id="install">Install</h2>
   <div class="grid">
-    <div class="card"><span class="tag">Recommended</span><h3>From the plugin repository</h3>
+    <div class="card"><span class="tag">Recommended</span><h3>From JetBrains Marketplace</h3>
       <ol>
-        <li><i>Settings → Plugins → ⚙ → Manage Plugin Repositories…</i>, add
-          <div class="copy"><code id="repo">${esc(repoXml)}</code><button class="btn" onclick="copyRepo(this)">Copy</button></div></li>
-        <li>Search <i>Marketplace</i> for <b>${esc(name)}</b> and install it.</li>
+        <li><i>Settings → Plugins → Marketplace</i>, search for <b>${esc(name)}</b> and install it.</li>
+        <li>Or open it on <a href="https://plugins.jetbrains.com/plugin/36843-service-visualizer">plugins.jetbrains.com</a> and click <i>Install</i>.</li>
       </ol>
       <p style="margin-top:12px;color:var(--dim)">The IDE then offers new versions itself (or <i>Help → Check for Updates…</i>).</p></div>
     <div class="card"><span class="tag">Offline</span><h3>From a file</h3>
@@ -142,18 +137,10 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
     <span>${esc(name)} ${esc(version)} · built ${built}</span>
     <a href="${readme}">README</a>
     <a href="../">Diagrams</a>
-    <a href="updatePlugins.xml">updatePlugins.xml</a>
+    <a href="https://plugins.jetbrains.com/plugin/36843-service-visualizer">JetBrains Marketplace</a>
     <a href="https://osmosoft.app/">osmosoft</a>
   </footer>
 </main>
-<script>
-  function copyRepo(button) {
-    navigator.clipboard.writeText(document.getElementById('repo').textContent).then(() => {
-      button.textContent = 'Copied';
-      setTimeout(() => (button.textContent = 'Copy'), 1500);
-    });
-  }
-</script>
 </html>
 `);
 console.log(`${out}: ${name} ${version}`);

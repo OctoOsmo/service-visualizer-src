@@ -41,7 +41,7 @@ model and the code only.
 
 ## View the diagram
 
-- In IntelliJ IDEA: the [Service Visualizer plugin](https://visualizer.osmosoft.app/plugin/) shows the diagram of the open
+- In IntelliJ IDEA: the [Service Visualizer plugin](https://plugins.jetbrains.com/plugin/36843-service-visualizer) shows the diagram of the open
   project and redraws it as you edit.
 - In the browser: the [viewer](https://visualizer.osmosoft.app/) shows the example diagrams.
 

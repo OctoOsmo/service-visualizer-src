@@ -41,9 +41,9 @@ plugin shows it next to the code, checks it against the code and runs the agent.
 
 ## IntelliJ plugin
 
-**Install:** *Settings → Plugins → ⚙ → Manage Plugin Repositories…*, add
-`https://visualizer.osmosoft.app/plugin/updatePlugins.xml`, then install *Service Visualizer* from *Marketplace*; the IDE offers new versions
-itself. Or download the zip from the [plugin page](https://visualizer.osmosoft.app/plugin/) and use *Install Plugin from Disk…*.
+**Install:** from [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/36843-service-visualizer): *Settings → Plugins → Marketplace*, search for *Service Visualizer*;
+the IDE offers new versions itself. Or download the zip from the [plugin page](https://visualizer.osmosoft.app/plugin/) and
+use *Install Plugin from Disk…*.
 
 `intellij-plugin/` adds a **Service Diagram** tool window (bottom right: its button sits at the bottom of the right toolbar) that shows the diagram of the open project:
 every `docs/architecture/` folder with `.c4` files under a content root (or one folder below it). It redraws as you
@@ -120,10 +120,12 @@ Open `/?model=<name>` to pick a model (default `order-service`); `&debug` expose
 `npm run build-site -- site [<repo dir>...]` builds a static site with the viewers and the diagrams of `models/` and of
 the repos given (`<repo>/docs/architecture`).
 
-GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.1.<run number>` and,
+GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.2.<run number>` and,
 on `main`, pushes the site to the `gh-pages` branch of the public repo [OctoOsmo/service-visualizer](https://github.com/OctoOsmo/service-visualizer)
 (a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://visualizer.osmosoft.app/](https://visualizer.osmosoft.app/) and the plugin repository
-at `/plugin` (`scripts/plugin-repo.mjs` writes `updatePlugins.xml` and the page). It also pushes the plugin's skill kit with
+at `/plugin` (`scripts/plugin-repo.mjs` writes the page, the zip and `updatePlugins.xml`, kept for installs that added it as a
+custom repository). It signs the plugin and publishes it to JetBrains Marketplace (secrets `CERTIFICATE_CHAIN`, `PRIVATE_KEY`,
+`PRIVATE_KEY_PASSWORD`, `PUBLISH_TOKEN`). It also pushes the plugin's skill kit with
 `skills-repo/` (README, `install.sh`) to the `main` branch of the public repo
 [OctoOsmo/service-diagram-skills](https://github.com/OctoOsmo/service-diagram-skills) (deploy key in `SKILLS_DEPLOY_KEY`).
 

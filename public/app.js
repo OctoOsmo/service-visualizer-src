@@ -1070,17 +1070,23 @@ async function start(model) {
     }
   };
 
-  // Wheel zooms by default (macOS mouse wheels report accelerated, arbitrary pixel deltas, so they can't be
-  // recognised reliably). A gesture switches to panning once it shows trackpad traits: any horizontal
-  // component or fractional deltas. Pinch arrives as ctrl+wheel (Chrome/Firefox) or gesture events (Safari).
-  let wheelPans = false, lastWheel = 0;
-  const looksLikeTrackpad = e => e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY));
+  // Wheel zooms by default. A gesture switches to panning once it moves sideways, which a trackpad does within a few
+  // frames; the zoom those frames made is undone. Fractional deltas tell nothing: a smooth-scrolling mouse wheel has
+  // them too. Pinch arrives as ctrl+wheel (Chrome/Firefox) or gesture events (Safari).
+  let wheelPans = false, lastWheel = 0, gestureView = null;
+  const looksLikeTrackpad = e => e.deltaMode === 0 && e.deltaX !== 0;
   svg.addEventListener('wheel', e => {
     e.preventDefault();
     cancelAnimationFrame(anim);
-    if (e.timeStamp - lastWheel > 250) wheelPans = false;
+    if (e.timeStamp - lastWheel > 250) {
+      wheelPans = false;
+      gestureView = { ...view };
+    }
     lastWheel = e.timeStamp;
-    if (!e.ctrlKey && looksLikeTrackpad(e)) wheelPans = true;
+    if (!e.ctrlKey && !wheelPans && looksLikeTrackpad(e)) {
+      wheelPans = true;
+      if (gestureView) setView(gestureView.x, gestureView.y, gestureView.k);
+    }
     const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1;
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * unit, -60, 60) * 0.01));
     else if (e.shiftKey || wheelPans) setView(view.x - e.deltaX * unit, view.y - e.deltaY * unit, view.k);

@@ -267,8 +267,10 @@ export default function App() {
       cancelAnimationFrame(glide.raf);
       glide.raf = 0;
     };
-    // `touch`: set when the IDE sends the wheel, which tells a trackpad from a mouse itself. It can only tell once the
-    // trackpad moves sideways, a few frames in; the zoom those frames began is undone.
+    // A gesture counts as a mouse wheel (zoom) until it moves sideways, which a trackpad does within a few frames; the
+    // zoom those frames began is undone. A smooth-scrolling wheel starts with tiny fractional steps just like a
+    // trackpad, so step size tells nothing. `touch`: set when the IDE sends the wheel, which applies the same rule.
+    // Pinch arrives as a wheel with ctrl held and is not a sign of a trackpad scroll.
     const wheel = (e, touch) => {
       stop();
       if (e.timeStamp - lastWheel > 250) {
@@ -276,14 +278,14 @@ export default function App() {
         gestureView = rf.getViewport();
       }
       lastWheel = e.timeStamp;
-      if (touch !== undefined) {
-        if (touch && !wheelPans && gestureView) {
+      const pans = touch ?? (!e.ctrlKey && e.deltaMode === 0 && e.deltaX !== 0 ? true : undefined);
+      if (pans !== undefined) {
+        if (pans && !wheelPans && gestureView) {
           stopGlide();
           setView(gestureView.x, gestureView.y, gestureView.zoom);
         }
-        wheelPans = touch;
+        wheelPans = pans;
       }
-      else if (e.deltaMode === 0 && (e.deltaX !== 0 || !Number.isInteger(e.deltaY))) wheelPans = true;
       const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1;
       const v = rf.getViewport();
       if (e.ctrlKey || e.metaKey) {

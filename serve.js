@@ -84,7 +84,7 @@ http.createServer((req, res) => {
   }
   fs.stat(file || '', (err, st) => {
     if (err || !st.isFile()) {
-      const c4Model = file && file.startsWith(roots.models + path.sep) && /^([\w.-]+)\.json$/.exec(path.basename(file));
+      const c4Model = file && file.startsWith(roots.models + path.sep) && /^(.+)\.json$/.exec(path.basename(file));
       if (c4Model) return serveC4(c4Model[1], res);
       res.writeHead(404).end('not found');
       return;

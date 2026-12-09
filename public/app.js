@@ -5,7 +5,8 @@
  * large enough to read). External systems sit in columns left (mostly inbound) and right (mostly outbound) of the box.
  */
 const params = new URLSearchParams(location.search);
-const modelName = (params.get('model') || 'order-service').replace(/[^\w.-]/g, '');
+// A service's model is named by its title, which may hold spaces or other characters: keep it, encode it in the URL.
+const modelName = params.get('model') || 'order-service';
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const SVGNS = 'http://www.w3.org/2000/svg';
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif';
@@ -136,7 +137,7 @@ fetch('models/index.json')
     addEventListener('keydown', e => { if (e.key === 'Escape' && picker.classList.contains('open')) { toggle(false); e.stopImmediatePropagation(); } }, true);
   });
 
-fetch(`models/${modelName}.json`)
+fetch(`models/${encodeURIComponent(modelName)}.json`)
   .then(r => (r.ok ? r.json() : r.text().then(t => Promise.reject(new Error(`models/${modelName}.json: HTTP ${r.status} ${t}`)))))
   .then(start)
   .catch(err => { document.getElementById('title').textContent = `Cannot load model: ${err.message}`; console.error(err); });

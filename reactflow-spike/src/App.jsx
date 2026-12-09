@@ -10,7 +10,8 @@ import { BG, DEAD, KIND, TYPE, applyZoom, clamp, smooth } from './theme.js';
 const nodeTypes = { box: BoxNode, comp: ComponentNode, ext: ExternalNode, overlay: OverlayNode, grp: GroupNode, cover: GroupCoverNode };
 const edgeTypes = { geo: GeoEdge };
 const params = new URLSearchParams(location.search);
-const modelName = (params.get('model') || 'order-service').replace(/[^\w.-]/g, '');
+// A service's model is named by its title, which may hold spaces or other characters: keep it, encode it in the URL.
+const modelName = params.get('model') || 'order-service';
 const LEVELS = ['Overview', 'Components', 'Details'];
 // Narrower than this (e.g. an IDE tool window) the bar wraps, the legend starts collapsed and the panel covers the map.
 const NARROW = 720;
@@ -80,7 +81,7 @@ export default function App() {
     let loaded = false, seq = 0;
     const load = () => {
       const my = ++seq;
-      fetch(`${import.meta.env.VITE_MODELS || '/models'}/${modelName}.json`, { cache: 'no-store' })
+      fetch(`${import.meta.env.VITE_MODELS || '/models'}/${encodeURIComponent(modelName)}.json`, { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : r.text().then(t => Promise.reject(new Error(r.status === 422 ? t : `models/${modelName}.json: HTTP ${r.status} ${t}`)))))
         .then(async m => {
           const g = await buildGeometry(m);

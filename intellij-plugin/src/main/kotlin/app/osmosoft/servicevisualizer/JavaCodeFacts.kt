@@ -53,7 +53,8 @@ class JavaCodeFacts : CodeFactsProvider {
         return CodeUnit(cls.qualifiedName ?: cls.name.orEmpty(), file.virtualFile, cls.nameIdentifier?.textOffset ?: cls.textOffset, roles, endpoints)
     }
 
-    private fun endpoints(project: Project, cls: PsiClass): List<Endpoint> {
+    /** The endpoints of a controller; [Endpoint.offset] is the name of the method that serves each. */
+    internal fun endpoints(project: Project, cls: PsiClass): List<Endpoint> {
         val bases = cls.getAnnotation(REQUEST_MAPPING)?.let { paths(project, it) }?.ifEmpty { null } ?: listOf("")
         return cls.methods.flatMap { m ->
             MAPPINGS.firstNotNullOfOrNull { (fqn, verb) -> m.getAnnotation(fqn)?.let { it to verb } }?.let { (a, verb) ->

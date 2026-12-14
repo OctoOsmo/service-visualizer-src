@@ -39,6 +39,8 @@ import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
+import com.intellij.ui.content.ContentManagerEvent
+import com.intellij.ui.content.ContentManagerListener
 import com.intellij.util.ui.ColorIcon
 import com.intellij.util.ui.JBUI
 import org.cef.browser.CefBrowser
@@ -64,7 +66,16 @@ class DiagramToolWindowFactory : ToolWindowFactory, DumbAware {
         } else {
             JBLabel("This IDE runs without JCEF, the embedded browser the diagram needs.", SwingConstants.CENTER)
         }
-        toolWindow.contentManager.addContent(factory.createContent(diagram, null, false).apply { isCloseable = false })
+        val tracing = JBCefApp.isSupported() && FlowTracePanel.supported
+        toolWindow.contentManager.addContent(factory.createContent(diagram, if (tracing) MAP_TAB else null, false).apply { isCloseable = false })
+        // Flow Trace: one flow through the code, class by class; built from the code by the IDE, so Java only for now.
+        if (tracing) {
+            toolWindow.contentManager.addContent(factory.createContent(FlowTracePanel(project, toolWindow), FlowTracePanel.TAB, false).apply { isCloseable = false })
+        }
+    }
+
+    private companion object {
+        const val MAP_TAB = "Service Map"
     }
 }
 
@@ -171,7 +182,9 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
         toolWindow.setTitleActions(diagramActions)
         var inTitle: Boolean? = null
         val place = {
-            val wide = width >= JBUI.scale(TITLE_BAR_MIN_WIDTH)
+            // The title bar is the tool window's, shared by its tabs: the map's controls go there only while the map is shown.
+            val shown = toolWindow.contentManager.selectedContent?.component === this
+            val wide = shown && width >= JBUI.scale(TITLE_BAR_MIN_WIDTH)
             if (wide != inTitle) {
                 inTitle = wide
                 (toolWindow as? ToolWindowEx)?.setTabActions(*(if (wide) viewer else emptyList()).toTypedArray())
@@ -181,6 +194,9 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
         place()
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) = place()
+        })
+        toolWindow.contentManager.addContentManagerListener(object : ContentManagerListener {
+            override fun selectionChanged(event: ContentManagerEvent) = place()
         })
 
         browser.loadURL(diagrams.server.statusUrl)

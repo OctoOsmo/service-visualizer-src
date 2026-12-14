@@ -1,5 +1,13 @@
 <idea-plugin>
     <extensions defaultExtensionNs="app.osmosoft.service-visualizer">
         <codeFacts implementation="app.osmosoft.servicevisualizer.JavaCodeFacts"/>
+        <flowTracer implementation="app.osmosoft.servicevisualizer.JavaFlowTracer"/>
     </extensions>
+    <actions>
+        <action id="app.osmosoft.service-visualizer.TraceFlow" class="app.osmosoft.servicevisualizer.TraceFlowAction"
+                text="Trace Flow from Here" description="Show the flow from this method through the code, class by class (Service Diagram | Flow Trace)"
+                icon="/icons/serviceDiagram.svg">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>

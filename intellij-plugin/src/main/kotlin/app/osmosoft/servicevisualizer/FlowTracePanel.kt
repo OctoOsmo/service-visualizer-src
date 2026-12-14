@@ -1,0 +1,363 @@
+package app.osmosoft.servicevisualizer
+
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.intellij.icons.AllIcons
+import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.project.DumbAwareToggleAction
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.ide.ActivityTracker
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.DataContext
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.ex.ActionUtil
+import com.intellij.openapi.actionSystem.ex.ComboBoxAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.project.DumbAware
+import com.intellij.openapi.project.DumbAwareAction
+import com.intellij.openapi.project.DumbService
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.SimpleToolWindowPanel
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiElement
+import com.intellij.psi.SmartPsiElementPointer
+import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.ui.AnimatedIcon
+import com.intellij.ui.jcef.JBCefBrowser
+import com.intellij.ui.jcef.JBCefBrowserBase
+import com.intellij.ui.jcef.JBCefJSQuery
+import com.intellij.util.Alarm
+import com.intellij.util.concurrency.AppExecutorUtil
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.handler.CefLoadHandlerAdapter
+import javax.swing.Icon
+import javax.swing.JComponent
+import com.intellij.ui.ColorUtil
+import com.intellij.util.ui.ColorIcon
+import com.intellij.util.ui.JBUI
+
+/**
+ * The Flow Trace tab: one flow through the code, class by class and step by step, built by the IDE's analysis of the code
+ * (a [FlowTracer]) from an endpoint, a listener, a timer or any method, and rebuilt as the code changes, unsaved edits included.
+ */
+internal class FlowTracePanel(private val project: Project, private val toolWindow: ToolWindow) : SimpleToolWindowPanel(true, true) {
+    private val parent: Disposable = toolWindow.disposable
+    private val server = project.service<DiagramService>().server
+    private val browser = JBCefBrowser.createBuilder().build().also { Disposer.register(parent, it) }
+    private val openQuery = JBCefJSQuery.create(browser as JBCefBrowserBase).also { Disposer.register(parent, it) }
+    private val alarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, parent)
+
+    /** Read and written on the EDT. */
+    private var entries: List<FlowEntry>? = null
+    private var flows: List<BusinessFlows.Flow> = emptyList()
+    private var current: FlowEntry? = null
+    /** The business flow [current] was picked from, for the title. */
+    private var currentFlow: String? = null
+    private var byFlow: Boolean
+        get() = PropertiesComponent.getInstance().getBoolean(BY_FLOW_KEY, true)
+        set(v) = PropertiesComponent.getInstance().setValue(BY_FLOW_KEY, v, true)
+    private var json: String? = null
+    private var tracing = false
+    private var loaded = false
+
+    init {
+        setContent(browser.component)
+        openQuery.addHandler { s ->
+            runCatching { JsonParser.parseString(s).asJsonObject }.getOrNull()?.let { o ->
+                val url = o.get("file")?.asString ?: return@let
+                val offset = o.get("offset")?.asInt ?: 0
+                ApplicationManager.getApplication().invokeLater({
+                    VirtualFileManager.getInstance().findFileByUrl(url)?.let { Navigation.open(project, it, offset) }
+                }, { project.isDisposed })
+            }
+            null
+        }
+        browser.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
+            override fun onLoadEnd(b: CefBrowser, frame: CefFrame, httpStatusCode: Int) {
+                if (!frame.isMain) return
+                val open = openQuery.inject("s", "function(r) {}", "function(c, m) {}")
+                b.executeJavaScript("window.svIdeOpen = s => { $open };", b.url, 0)
+                ApplicationManager.getApplication().invokeLater({
+                    loaded = true
+                    push()
+                }, { project.isDisposed })
+            }
+        }, browser.cefBrowser)
+        browser.loadURL("${server.base}trace.html?ide=1")
+
+        val toolbar = ActionManager.getInstance().createActionToolbar(
+            "ServiceDiagramFlowTrace",
+            DefaultActionGroup(EntryCombo(), GroupByFlowAction(), TraceCaretAction(), RefreshAction()),
+            true,
+        )
+        toolbar.targetComponent = this
+        setToolbar(toolbar.component)
+
+        // Fresh code: rebuild the trace (and the list of entries) shortly after the code stops changing.
+        project.messageBus.connect(parent).subscribe(PsiModificationTracker.TOPIC, PsiModificationTracker.Listener { schedule() })
+        DumbService.getInstance(project).runWhenSmart { loadEntries() }
+        // The diagrams' flows change with the .c4 files.
+        project.service<DiagramService>().addListener(parent) {
+            ApplicationManager.getApplication().invokeLater({ loadEntries() }, { project.isDisposed })
+        }
+    }
+
+    /** Traces [entry] and shows it. */
+    fun show(entry: FlowEntry, flow: String? = null) {
+        current = entry
+        currentFlow = flow
+        trace()
+    }
+
+    private fun schedule() {
+        alarm.cancelAllRequests()
+        alarm.addRequest({
+            ApplicationManager.getApplication().invokeLater({
+                if (current != null) trace()
+                entries = null
+                loadEntries()
+            }, { project.isDisposed })
+        }, REBUILD_DELAY_MS)
+    }
+
+    private fun loadEntries() {
+        ReadAction.nonBlocking<Pair<List<FlowEntry>, List<BusinessFlows.Flow>>> {
+            val all = FlowTracer.EP.extensionList.flatMap { it.entries(project) }
+            all to runCatching { BusinessFlows.match(project, all) }.onFailure { if (it is ProcessCanceledException) throw it else LOG.warn(it) }.getOrDefault(emptyList())
+        }
+            .inSmartMode(project)
+            .expireWith(parent)
+            .coalesceBy(this, "entries")
+            .finishOnUiThread(ModalityState.any()) {
+                entries = it.first
+                flows = it.second
+                ActivityTracker.getInstance().inc()
+            }
+            .submit(AppExecutorUtil.getAppExecutorService())
+    }
+
+    private fun trace() {
+        val pointer = current?.pointer ?: return
+        tracing = true
+        ActivityTracker.getInstance().inc()
+        ReadAction.nonBlocking<String?> {
+            val element = pointer.element ?: return@nonBlocking null
+            FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.trace(project, element) }?.let { Gson().toJson(it) }
+        }
+            .inSmartMode(project)
+            .expireWith(parent)
+            .coalesceBy(this, "trace")
+            .finishOnUiThread(ModalityState.any()) { result ->
+                tracing = false
+                json = result ?: GONE
+                push()
+                ActivityTracker.getInstance().inc()
+            }
+            .submit(AppExecutorUtil.getAppExecutorService())
+    }
+
+    private fun push() {
+        val j = json ?: return
+        if (!loaded) return
+        browser.cefBrowser.executeJavaScript("window.svTrace && svTrace($j)", browser.cefBrowser.url, 0)
+    }
+
+    /** The traced entry; the list has every endpoint, listener and timer of the project, typing filters it. */
+    private inner class EntryCombo : ComboBoxAction(), DumbAware {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            val c = current
+            e.presentation.text = c?.let { listOfNotNull(currentFlow, it.label, it.owner).joinToString("  ·  ") } ?: "Choose a flow to trace…"
+            e.presentation.icon = when {
+                tracing -> AnimatedIcon.Default.INSTANCE
+                c != null -> icon(c.kind)
+                else -> AllIcons.Actions.Find
+            }
+            e.presentation.description = "Trace a flow from an endpoint, a listener or a timer"
+            e.presentation.isEnabled = entries != null
+        }
+
+        override fun createPopupActionGroup(button: JComponent, context: DataContext): DefaultActionGroup {
+            val group = DefaultActionGroup()
+            val all = entries.orEmpty()
+            if (all.isEmpty()) {
+                group.add(disabled("No endpoints, listeners or timers found in the Java code"))
+            }
+            if (byFlow && flows.isNotEmpty()) {
+                // The same list as the map's flows, each tracing from where it starts in the code.
+                val services = flows.map { it.service }.distinct().size
+                var service: String? = null
+                for (flow in flows) {
+                    if (services > 1 && flow.service != service) group.addSeparator(flow.service)
+                    service = flow.service
+                    val name = (if (flow.dead) "✕ " else "") + flow.label
+                    when (flow.entries.size) {
+                        0 -> group.add(disabled(name, dot(flow), "Its entry point was not found in the code"))
+                        1 -> group.add(item(flow.entries[0], flow.label, name, dot(flow)))
+                        else -> group.add(DefaultActionGroup(name, true).apply {
+                            templatePresentation.icon = dot(flow)
+                            flow.entries.forEach { add(item(it, flow.label)) }
+                        })
+                    }
+                }
+                val inFlows = flows.flatMap { it.entries }.toSet()
+                val rest = all.filter { it !in inFlows }
+                if (rest.isNotEmpty()) {
+                    group.addSeparator("Not in any flow of the diagram")
+                    rest.sortedWith(compareBy({ it.kind }, { it.label })).forEach { group.add(item(it, null)) }
+                }
+            } else {
+                for ((kind, list) in all.groupBy { it.kind }) {
+                    group.addSeparator(KIND_TITLES[kind] ?: kind)
+                    list.sortedBy { it.label }.forEach { group.add(item(it, null)) }
+                }
+            }
+            return group
+        }
+
+        override fun shouldShowDisabledActions() = true
+
+        private fun item(entry: FlowEntry, flow: String?, text: String = "${entry.label}  ·  ${entry.owner}", icon: Icon = icon(entry.kind)) =
+            object : DumbAwareAction(text, "${entry.label}  ·  ${entry.owner}", icon) {
+                override fun actionPerformed(e: AnActionEvent) = show(entry, flow)
+            }
+
+        private fun dot(f: BusinessFlows.Flow): Icon =
+            ColorIcon(JBUI.scale(10), f.color?.let { runCatching { ColorUtil.fromHex(it) }.getOrNull() } ?: java.awt.Color.GRAY)
+
+        private fun disabled(text: String, icon: Icon? = null, description: String? = null) = object : DumbAwareAction(text, description, icon) {
+            override fun actionPerformed(e: AnActionEvent) {}
+            override fun getActionUpdateThread() = ActionUpdateThread.BGT
+            override fun update(e: AnActionEvent) {
+                e.presentation.isEnabled = false
+            }
+        }
+    }
+
+    /** The list by the business flows of the diagram, or by the kind of entry (endpoints, listeners, timers). */
+    private inner class GroupByFlowAction : DumbAwareToggleAction(
+        "Group by Business Flow", "List the flows of the diagram with the entry points they start from; off: endpoints, listeners and timers", AllIcons.Actions.GroupBy,
+    ) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(e: AnActionEvent) {
+            super.update(e)
+            e.presentation.isEnabled = flows.isNotEmpty()
+            if (flows.isEmpty()) e.presentation.description = "The diagram of this project has no flows yet"
+        }
+
+        override fun isSelected(e: AnActionEvent) = byFlow && flows.isNotEmpty()
+        override fun setSelected(e: AnActionEvent, state: Boolean) {
+            byFlow = state
+        }
+    }
+
+    /** Traces from the method under the caret in the editor. */
+    private inner class TraceCaretAction : DumbAwareAction("Trace from Caret", "Trace the flow from the method under the caret in the editor", AllIcons.Actions.Execute) {
+        init {
+            templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
+        }
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = FileEditorManager.getInstance(project).selectedTextEditor != null
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return
+            val offset = editor.caretModel.offset
+            traceAt(project, editor.document, offset) { entry -> show(entry) }
+        }
+    }
+
+    private inner class RefreshAction : DumbAwareAction("Rebuild", "Trace the flow again", AllIcons.Actions.Refresh) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = current != null && !tracing
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            trace()
+            loadEntries()
+        }
+    }
+
+    companion object {
+        const val TAB = "Flow Trace"
+        private const val REBUILD_DELAY_MS = 800
+        private val LOG = logger<FlowTracePanel>()
+        /** Shown when the traced method no longer exists. */
+        private const val GONE = """{"gone":true}"""
+        private const val BY_FLOW_KEY = "app.osmosoft.service-visualizer.flowTrace.byFlow"
+        private val KIND_TITLES = mapOf("http" to "HTTP endpoints", "jms" to "JMS listeners", "timer" to "Timers", "method" to "Methods")
+
+        fun icon(kind: String) = when (kind) {
+            "http" -> AllIcons.Nodes.Controller
+            "jms" -> AllIcons.Nodes.Interface
+            "timer" -> AllIcons.Actions.StartDebugger
+            else -> AllIcons.Nodes.Method
+        }
+
+        val supported get() = FlowTracer.EP.extensionList.isNotEmpty()
+
+        /** Finds the flow entry for [offset] of [document] in the background, then hands it to [then] on the EDT. */
+        fun traceAt(project: Project, document: com.intellij.openapi.editor.Document, offset: Int, then: (FlowEntry) -> Unit) {
+            ReadAction.nonBlocking<FlowEntry?> {
+                val file = PsiDocumentManager.getInstance(project).getPsiFile(document) ?: return@nonBlocking null
+                val element: PsiElement = file.findElementAt(offset) ?: return@nonBlocking null
+                FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.entryAt(element) }
+            }
+                .inSmartMode(project)
+                .finishOnUiThread(ModalityState.nonModal()) { entry ->
+                    if (entry != null) then(entry)
+                    else ToolWindowManager.getInstance(project).notifyByBalloon(
+                        Navigation.DIAGRAM_TOOL_WINDOW, com.intellij.openapi.ui.MessageType.INFO,
+                        "Put the caret inside a method of the project's Java code to trace its flow",
+                    )
+                }
+                .submit(AppExecutorUtil.getAppExecutorService())
+        }
+
+        /** Opens the Flow Trace tab and traces [entry] in it. */
+        fun open(project: Project, entry: FlowEntry) {
+            val window = ToolWindowManager.getInstance(project).getToolWindow(Navigation.DIAGRAM_TOOL_WINDOW) ?: return
+            window.activate {
+                val content = window.contentManager.findContent(TAB) ?: return@activate
+                window.contentManager.setSelectedContent(content)
+                (content.component as? FlowTracePanel)?.show(entry)
+            }
+        }
+    }
+}
+
+/** Editor and project view action: trace the flow from the method under the caret. */
+class TraceFlowAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        val editor = e.getData(CommonDataKeys.EDITOR)
+        e.presentation.isEnabledAndVisible = e.project != null && editor != null && FlowTracePanel.supported &&
+            e.getData(CommonDataKeys.PSI_FILE)?.language?.id == "JAVA"
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val editor = e.getData(CommonDataKeys.EDITOR) ?: return
+        FlowTracePanel.traceAt(project, editor.document, editor.caretModel.offset) { FlowTracePanel.open(project, it) }
+    }
+}

@@ -26,6 +26,8 @@ dependencies {
         // JCEF is a bundled plugin since 2026.1 (part of the core before).
         bundledPlugin("com.intellij.modules.jcef")
         bundledPlugin("com.intellij.java")
+        // Kotlin code is read through UAST; the tests need the Kotlin plugin that provides it (bundled in IntelliJ).
+        testBundledPlugin("org.jetbrains.kotlin")
         testFramework(TestFrameworkType.Platform)
     }
     testImplementation("junit:junit:4.13.2")

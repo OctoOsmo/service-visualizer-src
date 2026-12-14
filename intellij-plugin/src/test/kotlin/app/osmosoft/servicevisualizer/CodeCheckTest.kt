@@ -43,7 +43,7 @@ class CodeCheckTest : BasePlatformTestCase() {
         val root = myFixture.findFileInTempDir(".")
 
         val found = ReadAction.compute<List<Finding>, RuntimeException> {
-            CodeCheck.run("demo", model, SourceIndex(root), JavaCodeFacts().collect(project, root).filter { it.name.startsWith("demo.") }, emptyList())
+            CodeCheck.run("demo", model, SourceIndex(root), JvmCodeFacts().collect(project, root).filter { it.name.startsWith("demo.") }, emptyList())
         }
 
         assertEquals(

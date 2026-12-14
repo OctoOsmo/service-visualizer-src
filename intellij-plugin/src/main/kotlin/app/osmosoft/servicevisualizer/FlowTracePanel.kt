@@ -10,6 +10,7 @@ import com.intellij.ide.ActivityTracker
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DataContext
@@ -67,6 +68,10 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
     private var current: FlowEntry? = null
     /** The business flow [current] was picked from, for the title. */
     private var currentFlow: String? = null
+    /** The method the caret was in, when its whole flow is shown (traced from [current], an entry that reaches it). */
+    private var focus: FlowEntry? = null
+    /** The entries whose flows reach [focus], each with the business flow it starts, if any. */
+    private var reaching: List<Pair<FlowEntry, String?>> = emptyList()
     private var byFlow: Boolean
         get() = PropertiesComponent.getInstance().getBoolean(BY_FLOW_KEY, true)
         set(v) = PropertiesComponent.getInstance().setValue(BY_FLOW_KEY, v, true)
@@ -118,9 +123,52 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
 
     /** Traces [entry] and shows it. */
     fun show(entry: FlowEntry, flow: String? = null) {
+        focus = null
+        reaching = emptyList()
         current = entry
         currentFlow = flow
         trace()
+    }
+
+    /**
+     * Shows the flow the caret's [at] is in: the whole of it, from an entry that reaches it (one of a business flow first),
+     * with [at] marked; or from [at] on when [at] is an entry itself or no entry reaches it.
+     */
+    fun showCaret(at: FlowEntry) {
+        if (at.kind != "method") return show(at)
+        focus = at
+        reaching = emptyList()
+        current = at
+        currentFlow = null
+        tracing = true
+        ActivityTracker.getInstance().inc()
+        val known = flows
+        val listed = entries.orEmpty()
+        ReadAction.nonBlocking<List<Pair<FlowEntry, String?>>> {
+            val element = at.pointer.element ?: return@nonBlocking emptyList()
+            val found = FlowTracer.EP.extensionList.flatMap { it.entriesReaching(project, element) }
+            // The very entries of the list (same objects), so the list can mark them.
+            found.map { e ->
+                val el = e.pointer.element
+                val flow = known.firstOrNull { f -> f.entries.any { it.pointer.element == el } }
+                val same = flow?.entries?.firstOrNull { it.pointer.element == el } ?: listed.firstOrNull { it.pointer.element == el } ?: e
+                same to flow?.label
+            }
+                .sortedWith(compareBy({ it.second == null }, { ENTRY_ORDER.indexOf(it.first.kind).let { i -> if (i < 0) 99 else i } }))
+        }
+            .inSmartMode(project)
+            .expireWith(parent)
+            .coalesceBy(this, "reaching")
+            .finishOnUiThread(ModalityState.any()) { found ->
+                if (focus !== at) return@finishOnUiThread
+                reaching = found
+                found.firstOrNull()?.let { (e, f) ->
+                    current = e
+                    currentFlow = f
+                }
+                trace()
+            }
+            .submit(AppExecutorUtil.getAppExecutorService())
     }
 
     private fun schedule() {
@@ -152,11 +200,12 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
 
     private fun trace() {
         val pointer = current?.pointer ?: return
+        val at = focus?.takeIf { it !== current }?.pointer
         tracing = true
         ActivityTracker.getInstance().inc()
         ReadAction.nonBlocking<String?> {
             val element = pointer.element ?: return@nonBlocking null
-            FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.trace(project, element) }?.let { Gson().toJson(it) }
+            FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.trace(project, element, at?.element) }?.let { Gson().toJson(it) }
         }
             .inSmartMode(project)
             .expireWith(parent)
@@ -182,10 +231,18 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
 
         override fun update(e: AnActionEvent) {
             val c = current
-            e.presentation.text = c?.let { listOfNotNull(currentFlow, it.label, it.owner).joinToString("  ·  ") } ?: "Choose a flow to trace…"
+            val f = focus
+            e.presentation.text = when {
+                c == null -> "Choose a flow to trace…"
+                // The same title as the flow picked from the list, and where the caret is in it.
+                f != null && f !== c -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null, "● ${f.label}").joinToString("  ·  ")
+                f != null && reaching.isEmpty() && !tracing -> "${f.label}  ·  not reached from any entry point"
+                else -> listOfNotNull(currentFlow, c.label, c.owner).joinToString("  ·  ")
+            }
             e.presentation.icon = when {
                 tracing -> AnimatedIcon.Default.INSTANCE
-                c != null -> icon(c.kind)
+                // The flow's colour, as in the list and on the map.
+                c != null -> flows.firstOrNull { it.label == currentFlow }?.let { dot(it) } ?: icon(c.kind)
                 else -> AllIcons.Actions.Find
             }
             e.presentation.description = "Trace a flow from an endpoint, a listener or a timer"
@@ -196,7 +253,23 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
             val group = DefaultActionGroup()
             val all = entries.orEmpty()
             if (all.isEmpty()) {
-                group.add(disabled("No endpoints, listeners or timers found in the Java code"))
+                group.add(disabled("No endpoints, listeners or timers found in the Java or Kotlin code"))
+            }
+            focus?.let { f ->
+                val outside = reaching.filter { it.second == null }
+                if (outside.isNotEmpty()) {
+                    // The diagram's flows through the method are marked in the list below; here only what is in none of them.
+                    group.addSeparator("Through ${f.label}")
+                    outside.forEach { (e, flow) ->
+                        group.add(object : DumbAwareAction(listOfNotNull(flow, e.label).joinToString("  ·  "), "${e.label}  ·  ${e.owner}", icon(e.kind)) {
+                            override fun actionPerformed(ev: AnActionEvent) {
+                                current = e
+                                currentFlow = flow
+                                trace()
+                            }
+                        })
+                    }
+                }
             }
             if (byFlow && flows.isNotEmpty()) {
                 // The same list as the map's flows, each tracing from where it starts in the code.
@@ -232,10 +305,18 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
 
         override fun shouldShowDisabledActions() = true
 
-        private fun item(entry: FlowEntry, flow: String?, text: String = "${entry.label}  ·  ${entry.owner}", icon: Icon = icon(entry.kind)) =
-            object : DumbAwareAction(text, "${entry.label}  ·  ${entry.owner}", icon) {
-                override fun actionPerformed(e: AnActionEvent) = show(entry, flow)
+        /** An entry; one whose flow goes through the caret's method is marked, and keeps the mark when picked. */
+        private fun item(entry: FlowEntry, flow: String?, text: String = "${entry.label}  ·  ${entry.owner}", icon: Icon = icon(entry.kind)): AnAction {
+            val through = focus != null && reaching.any { it.first === entry }
+            return object : DumbAwareAction(if (through) "$text  ●" else text, "${entry.label}  ·  ${entry.owner}" + if (through) "  ·  goes through ${focus?.label}" else "", icon) {
+                override fun actionPerformed(e: AnActionEvent) {
+                    if (!through) return show(entry, flow)
+                    current = entry
+                    currentFlow = flow
+                    trace()
+                }
             }
+        }
 
         private fun dot(f: BusinessFlows.Flow): Icon =
             ColorIcon(JBUI.scale(10), f.color?.let { runCatching { ColorUtil.fromHex(it) }.getOrNull() } ?: java.awt.Color.GRAY)
@@ -281,7 +362,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         override fun actionPerformed(e: AnActionEvent) {
             val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return
             val offset = editor.caretModel.offset
-            traceAt(project, editor.document, offset) { entry -> show(entry) }
+            traceAt(project, editor.document, offset) { entry -> showCaret(entry) }
         }
     }
 
@@ -304,12 +385,15 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         /** Shown when the traced method no longer exists. */
         private const val GONE = """{"gone":true}"""
         private const val BY_FLOW_KEY = "app.osmosoft.service-visualizer.flowTrace.byFlow"
-        private val KIND_TITLES = mapOf("http" to "HTTP endpoints", "jms" to "JMS listeners", "timer" to "Timers", "method" to "Methods")
+        /** Which entry a method's whole flow is shown from first, after those that start a business flow. */
+        private val ENTRY_ORDER = listOf("http", "jms", "timer", "handler", "method")
+        private val KIND_TITLES = mapOf("http" to "HTTP endpoints", "jms" to "JMS listeners", "timer" to "Timers", "handler" to "Handlers", "method" to "Methods")
 
         fun icon(kind: String) = when (kind) {
             "http" -> AllIcons.Nodes.Controller
             "jms" -> AllIcons.Nodes.Interface
             "timer" -> AllIcons.Actions.StartDebugger
+            "handler" -> AllIcons.Nodes.Lambda
             else -> AllIcons.Nodes.Method
         }
 
@@ -327,7 +411,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
                     if (entry != null) then(entry)
                     else ToolWindowManager.getInstance(project).notifyByBalloon(
                         Navigation.DIAGRAM_TOOL_WINDOW, com.intellij.openapi.ui.MessageType.INFO,
-                        "Put the caret inside a method of the project's Java code to trace its flow",
+                        "Put the caret inside a method of the project's Java or Kotlin code to trace its flow",
                     )
                 }
                 .submit(AppExecutorUtil.getAppExecutorService())
@@ -339,7 +423,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
             window.activate {
                 val content = window.contentManager.findContent(TAB) ?: return@activate
                 window.contentManager.setSelectedContent(content)
-                (content.component as? FlowTracePanel)?.show(entry)
+                (content.component as? FlowTracePanel)?.showCaret(entry)
             }
         }
     }
@@ -352,7 +436,7 @@ class TraceFlowAction : DumbAwareAction() {
     override fun update(e: AnActionEvent) {
         val editor = e.getData(CommonDataKeys.EDITOR)
         e.presentation.isEnabledAndVisible = e.project != null && editor != null && FlowTracePanel.supported &&
-            e.getData(CommonDataKeys.PSI_FILE)?.language?.id == "JAVA"
+            e.getData(CommonDataKeys.PSI_FILE)?.language?.id in setOf("JAVA", "kotlin")
     }
 
     override fun actionPerformed(e: AnActionEvent) {

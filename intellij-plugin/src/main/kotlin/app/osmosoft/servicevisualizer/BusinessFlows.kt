@@ -34,15 +34,36 @@ internal object BusinessFlows {
             model.array("flows").mapNotNull { it as? JsonObject }.map { f ->
                 // Elements in the order the flow passes them; the first few with code are where it can start.
                 val order = f.array("path").flatMap { hop -> (hop as? com.google.gson.JsonArray)?.map { it.asString }.orEmpty() }.distinct()
-                val candidates = order.filter { it in sources }.take(START_ELEMENTS).asSequence()
+                val starts = order.filter { it in sources }.take(START_ELEMENTS)
+                val candidates = starts.asSequence()
                     .map { id -> entries.filter { e -> files[e]?.let { index.covers(sources.getValue(id), it) } == true } }
                     .firstOrNull { it.isNotEmpty() }.orEmpty()
-                Flow(service, f.str("label").ifEmpty { f.str("id") }, f.get("dead")?.asBoolean == true, f.str("color").ifEmpty { null }, pick(candidates, text(f)))
+                val text = text(f)
+                val picked = pick(candidates, text).ifEmpty { start(project, starts.map { id -> codeFiles(index, sources.getValue(id)) }, text) }
+                Flow(service, f.str("label").ifEmpty { f.str("id") }, f.get("dead")?.asBoolean == true, f.str("color").ifEmpty { null }, picked)
             }
                 // The order of the map's flow list: A–Z, unused flows last.
                 .sortedWith(compareBy<Flow> { it.dead }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         }
     }
+
+    /**
+     * Where a flow starts in code without endpoints or listeners for it (a bot's command handlers, a worker): the handler
+     * or method of its first elements' files the flow's [text] names; or the only one of the first element's files.
+     */
+    private fun start(project: Project, elements: List<List<VirtualFile>>, text: String): List<FlowEntry> {
+        val found = elements.map { files -> if (files.isEmpty()) emptyList() else FlowTracer.EP.extensionList.flatMap { it.startsIn(project, files) } }
+        for (c in found) {
+            val scored = c.map { it to score(it, text) }
+            val best = scored.maxOfOrNull { it.second } ?: 0
+            if (best > 0) return scored.filter { it.second == best }.map { it.first }
+        }
+        return found.firstOrNull()?.takeIf { it.size == 1 }.orEmpty()
+    }
+
+    /** The code files an element's `source` names (folders left out: too much to guess from). */
+    private fun codeFiles(index: SourceIndex, entries: List<String>) =
+        entries.flatMap { index.resolve(it).take(1) }.filter { !it.isDirectory && it.extension in setOf("java", "kt") }
 
     /** The [candidates] the flow's [text] names best; all of them when it names none and they are few. */
     fun pick(candidates: List<FlowEntry>, text: String): List<FlowEntry> {
@@ -67,6 +88,22 @@ internal object BusinessFlows {
                 quoted * 2 + if (Regex("\\b$verb\\b").containsMatchIn(t)) 1 else 0
             }
             "jms" -> if (t.contains(entry.label.removePrefix("JMS ").lowercase())) 2 else 0
+            "handler" -> {
+                // command("lineup"): "/lineup" or the word; pollAnswer: "poll_answer" (a name too common to count, like message, does not).
+                val literal = Regex("\"([^\"]+)\"").find(entry.label)?.groupValues?.get(1)?.lowercase()
+                val name = entry.label.substringBefore('(').lowercase()
+                val letters = t.replace(Regex("[^\\p{L}\\d]"), "")
+                when {
+                    literal != null && literal.isNotBlank() && t.contains("/" + literal.trimStart('/')) -> 3
+                    literal != null && literal.length >= 4 && Regex("(?<![\\p{L}\\d])${Regex.escape(literal)}(?![\\p{L}\\d])").containsMatchIn(t) -> 2
+                    literal == null && name.length >= 8 && letters.contains(name) -> 2
+                    else -> 0
+                }
+            }
+            "method" -> {
+                val name = entry.label.substringAfterLast('.').substringBefore('(').lowercase()
+                if (name.length >= 5 && t.replace(Regex("[^\\p{L}\\d]"), "").contains(name)) 1 else 0
+            }
             else -> if (t.contains(entry.label.substringAfterLast('.').lowercase())) 1 else 0
         }
     }

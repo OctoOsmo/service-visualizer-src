@@ -2,8 +2,7 @@
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-.trace { position: absolute; inset: 0; background-color: var(--bg); background-image: radial-gradient(circle, #1c2740 1.2px, transparent 1.3px);
-  background-size: 22px 22px; }
+.trace { position: absolute; inset: 0; background-color: var(--bg); }
 .trace .canvas { position: absolute; inset: 0 400px 0 0; }
 .trace .react-flow { --xy-background-color: transparent; background: transparent; }
 .react-flow__handle.h { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
@@ -90,3 +89,7 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 ::-webkit-scrollbar-thumb { background: #334155; border-radius: 8px; border: 2px solid #0f172a; }
 ::-webkit-scrollbar-thumb:hover { background: #475569; }
 ::-webkit-scrollbar-corner { background: transparent; }
+/* The caret's method in its whole flow. */
+.row.here { box-shadow: inset 3px 0 0 #fbbf24; }
+.here-dot { color: #fbbf24; margin-right: 6px; }
+.step .here { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 11px; background: rgba(251, 191, 36, 0.16); color: #fbbf24; }

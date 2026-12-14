@@ -114,7 +114,7 @@ class FlowTraceTest : BasePlatformTestCase() {
     }
 
     fun testListsEndpointsListenersAndTimers() {
-        val entries = ReadAction.compute<List<FlowEntry>, RuntimeException> { JavaFlowTracer().entries(project) }
+        val entries = ReadAction.compute<List<FlowEntry>, RuntimeException> { JvmFlowTracer().entries(project) }
             .filter { it.owner in setOf("OrderController", "PlacedListener", "Cleanup") }
         assertEquals(
             listOf("Timer Cleanup.run" to "timer", "JMS orders.placed" to "jms", "POST /api/orders" to "http"),
@@ -124,8 +124,8 @@ class FlowTraceTest : BasePlatformTestCase() {
 
     fun testFollowsTheFlowClassByClassToTheServiceEdge() {
         val trace = ReadAction.compute<Trace, RuntimeException> {
-            val entry = JavaFlowTracer().entries(project).first { it.kind == "http" }
-            JavaFlowTracer().trace(project, entry.pointer.element as PsiMethod)!!
+            val entry = JvmFlowTracer().entries(project).first { it.kind == "http" }
+            JvmFlowTracer().trace(project, entry.pointer.element as PsiMethod)!!
         }
         val name = trace.nodes.associate { it.id to it.label }
         assertEquals("POST /api/orders", trace.entry)
@@ -158,9 +158,31 @@ class FlowTraceTest : BasePlatformTestCase() {
         assertNull(trace.nodes.firstOrNull { it.label == "Order" })
     }
 
+    fun testFindsTheWholeFlowAMethodIsIn() {
+        ReadAction.run<RuntimeException> {
+            val tracer = JvmFlowTracer()
+            fun method(cls: String, name: String) =
+                com.intellij.psi.JavaPsiFacade.getInstance(project).findClass(cls, com.intellij.psi.search.GlobalSearchScope.projectScope(project))!!.findMethodsByName(name, false)[0]
+            // Up from the payment client, through the service's interface, to the endpoint.
+            val pay = method("demo.payment.PaymentClient", "pay")
+            assertEquals(listOf("POST /api/orders"), tracer.entriesReaching(project, pay).map { it.label })
+            // A method called inside its class (check) is found too; the listener's callee goes up to the listener.
+            assertEquals(listOf("POST /api/orders"), tracer.entriesReaching(project, method("demo.order.DefaultOrderService", "check")).map { it.label })
+            assertEquals(listOf("JMS orders.placed"), tracer.entriesReaching(project, method("demo.order.Notifier", "tell")).map { it.label })
+            // Nothing calls the timer's method: it is an entry, nothing above it.
+            assertEquals(emptyList<String>(), tracer.entriesReaching(project, method("demo.order.Cleanup", "run")).map { it.label })
+
+            val entry = tracer.entries(project).first { it.kind == "http" }
+            val trace = tracer.trace(project, entry.pointer.element!!, pay)!!
+            assertEquals(Trace.Focus("demo.payment.PaymentClient", "pay(Order)", listOf(6)), trace.focus)
+            val inner = tracer.trace(project, entry.pointer.element!!, method("demo.order.DefaultOrderService", "check"))!!
+            assertEquals(Trace.Focus("demo.order.DefaultOrderService", "check(Order)", emptyList()), inner.focus)
+        }
+    }
+
     fun testPicksTheEntryABusinessFlowNames() {
         ReadAction.run<RuntimeException> {
-            val all = JavaFlowTracer().entries(project)
+            val all = JvmFlowTracer().entries(project)
             fun named(text: String) = BusinessFlows.pick(all, text.lowercase()).map { it.label }
             assertEquals(listOf("POST /api/orders"), named("The shop posts the basket to /orders."))
             assertEquals(listOf("JMS orders.placed"), named("A message on orders.placed tells the customer."))

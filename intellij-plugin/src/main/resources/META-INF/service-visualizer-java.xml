@@ -1,7 +1,7 @@
 <idea-plugin>
     <extensions defaultExtensionNs="app.osmosoft.service-visualizer">
-        <codeFacts implementation="app.osmosoft.servicevisualizer.JavaCodeFacts"/>
-        <flowTracer implementation="app.osmosoft.servicevisualizer.JavaFlowTracer"/>
+        <codeFacts implementation="app.osmosoft.servicevisualizer.JvmCodeFacts"/>
+        <flowTracer implementation="app.osmosoft.servicevisualizer.JvmFlowTracer"/>
     </extensions>
     <actions>
         <action id="app.osmosoft.service-visualizer.TraceFlow" class="app.osmosoft.servicevisualizer.TraceFlowAction"

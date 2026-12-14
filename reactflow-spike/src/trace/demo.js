@@ -2,6 +2,7 @@
 const m = (name, signature, steps) => ({ name, signature, steps, offset: 0 });
 export default {
   entry: 'POST /api/orders',
+  focus: { node: 'demo.payment.PaymentClient', signature: 'intent(IntentRequest)', steps: [10] },
   truncated: false,
   nodes: [
     { id: 'demo.web.OrderController', label: 'OrderController', kind: 'controller', qualified: 'demo.web.OrderController', entry: true, methods: [m('place', 'place(PlaceOrderRequest)', [])] },

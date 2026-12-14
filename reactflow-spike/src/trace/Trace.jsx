@@ -1,7 +1,7 @@
 // The Flow Trace tab of the IntelliJ plugin: one flow through the code, class by class. The plugin pushes the trace with
 // window.svTrace(trace) whenever the code changes; window.svIdeOpen({file, offset}) opens code in the IDE.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BaseEdge, Handle, Position, ReactFlow, useReactFlow } from '@xyflow/react';
+import { Background, BaseEdge, Handle, Position, ReactFlow, useReactFlow } from '@xyflow/react';
 import { KIND, TYPE } from '../theme.js';
 import { CARD, layout, stepsText } from './layout.js';
 
@@ -36,7 +36,7 @@ function Particles({ d, dirs, color, hidden }) {
   );
 }
 
-function CardNode({ data: { c, sel, onStep, onNode } }) {
+function CardNode({ data: { c, sel, onStep, onNode, focus } }) {
   const n = c.n;
   const tag = TAGS[n.kind] || TAGS.class;
   return (
@@ -47,11 +47,11 @@ function CardNode({ data: { c, sel, onStep, onNode } }) {
         <span className="name">{n.label}</span>
       </div>
       {n.methods.map(m => (
-        <div key={m.signature} className={`row${m.steps.some(s => s === sel.step) ? ' on' : ''}${m.from ? ' inner' : ''}`}
+        <div key={m.signature} className={`row${m.steps.some(s => s === sel.step) ? ' on' : ''}${m.from ? ' inner' : ''}${focus?.node === n.id && focus.signature === m.signature ? ' here' : ''}`}
           style={{ height: CARD.row, paddingLeft: 14 + 14 * (m.level || 0) }}
           onClick={e => { e.stopPropagation(); m.steps[0] ? onStep(m.steps[0]) : onNode(n.id); }} onDoubleClick={() => open(m.file, m.offset)}
           title={m.from ? `Called inside the class by ${m.from}\nDouble-click to open the method` : 'Double-click to open the method'}>
-          <span className="sig">{m.from ? '↳ ' : ''}{m.signature}</span>
+          <span className="sig">{focus?.node === n.id && focus.signature === m.signature && <span className="here-dot" title="You are here: the method the caret is in">●</span>}{m.from ? '↳ ' : ''}{m.signature}</span>
           <span className="nums">{stepsText(m.steps)}</span>
         </div>
       ))}
@@ -140,6 +140,7 @@ function StepRow({ s, byId, sel, onStep, flat }) {
         <span className="from">{from}</span> → <b>{to?.external ? to.label : `${to?.label ?? s.to}.${s.method}`}</b>
         {to?.external && <span className="op"> {s.method}</span>}
         {s.returns && <span className="ret" title="Returns a value">↩</span>}
+        {sel.here?.includes(s.n) && <span className="here" title="The method the caret is in">you are here</span>}
         {s.note && <span className="note">{s.note}</span>}
         {s.again && <span className="again">as in step {s.again}</span>}
       </span>
@@ -258,11 +259,14 @@ export default function Trace() {
     return () => { live = false; };
   }, [t]);
   useEffect(() => {
-    // Fit the view when another flow is shown, not when the same flow is rebuilt after an edit.
-    if (lay && fitted.current !== t.entry) {
-      fitted.current = t.entry;
-      setStep(null);
-      setPick(null);
+    // Fit the view when another flow is shown, not when the same flow is rebuilt after an edit; a flow shown for the
+    // caret's method opens on it.
+    if (!lay || !t) return;
+    const shown = `${t.entry}|${t.focus?.node ?? ''}|${t.focus?.signature ?? ''}`;
+    if (fitted.current !== shown) {
+      fitted.current = shown;
+      setStep(t.focus?.steps?.[0] ?? null);
+      setPick(t.focus && !t.focus.steps?.length ? { node: t.focus.node } : null);
       requestAnimationFrame(() => flow.fitView({ padding: 0.08, maxZoom: 1.1 }));
     }
   }, [lay]);
@@ -272,17 +276,18 @@ export default function Trace() {
   const sel = useMemo(() => {
     const links = lay?.links || [];
     const s = step != null ? t?.steps?.find(x => x.n === step) : null;
-    if (s) return { step, stepObj: s, focus: true, nodes: new Set([s.from, s.to]), links: new Set(links.filter(l => l.steps.includes(s.n)).map(l => l.id)) };
+    const here = t?.focus?.steps || [];
+    if (s) return { here, step, stepObj: s, focus: true, nodes: new Set([s.from, s.to]), links: new Set(links.filter(l => l.steps.includes(s.n)).map(l => l.id)) };
     const id = pick?.node ?? hover;
     if (id) {
       const ls = links.filter(l => l.from === id || l.to === id);
-      return { node: pick?.node, picked: pick?.node, focus: true, nodes: new Set([id, ...ls.flatMap(l => [l.from, l.to])]), links: new Set(ls.map(l => l.id)) };
+      return { here, node: pick?.node, picked: pick?.node, focus: true, nodes: new Set([id, ...ls.flatMap(l => [l.from, l.to])]), links: new Set(ls.map(l => l.id)) };
     }
     if (pick?.link) {
       const l = links.find(x => x.id === pick.link);
-      return { link: pick.link, focus: true, nodes: new Set(l ? [l.from, l.to] : []), links: new Set([pick.link]) };
+      return { here, link: pick.link, focus: true, nodes: new Set(l ? [l.from, l.to] : []), links: new Set([pick.link]) };
     }
-    return { focus: false, nodes: new Set(), links: new Set() };
+    return { here, focus: false, nodes: new Set(), links: new Set() };
   }, [t, lay, step, pick, hover]);
   useEffect(() => {
     const key = e => {
@@ -305,7 +310,7 @@ export default function Trace() {
     const nodes = [];
     if (lay.frame) nodes.push({ id: 'frame', type: 'frame', position: { x: lay.frame.x, y: lay.frame.y }, data: { f: lay.frame, title: 'this service' }, selectable: false, draggable: false, zIndex: -1 });
     nodes.push({ id: 'trigger', type: 'trigger', position: { x: lay.trigger.x, y: lay.trigger.y }, data: { t: lay.trigger, sel }, draggable: false });
-    for (const c of lay.cards) nodes.push({ id: c.n.id, type: c.n.external ? 'ext' : 'card', position: { x: c.x, y: c.y }, data: { c, sel, onStep: chooseStep, onNode: id => { setStep(null); setPick({ node: id }); } }, draggable: false });
+    for (const c of lay.cards) nodes.push({ id: c.n.id, type: c.n.external ? 'ext' : 'card', position: { x: c.x, y: c.y }, data: { c, sel, focus: t.focus, onStep: chooseStep, onNode: id => { setStep(null); setPick({ node: id }); } }, draggable: false });
     const edges = lay.links.map(l => ({ id: l.id, source: l.from, target: l.to, type: 'link', data: { l, sel }, zIndex: sel.links.has(l.id) ? 2 : 1 }));
     return { nodes, edges, entry };
   }, [lay, sel]);
@@ -328,7 +333,10 @@ export default function Trace() {
           onPaneClick={() => { setStep(null); setPick(null); }}
           onNodeClick={(e, n) => { if (n.id !== 'frame') { setStep(null); setPick({ node: n.id }); } }}
           onEdgeClick={(e, ed) => { setStep(null); setPick({ link: ed.id }); }}
-          onNodeMouseEnter={(e, n) => n.id !== 'frame' && setHover(n.id)} onNodeMouseLeave={() => setHover(null)} />
+          onNodeMouseEnter={(e, n) => n.id !== 'frame' && setHover(n.id)} onNodeMouseLeave={() => setHover(null)}>
+          {/* The dots move with the flow: panning repaints the whole canvas, and leaves no trails of the nodes behind. */}
+          <Background gap={22} size={2.6} color="#1c2740" />
+        </ReactFlow>
       </div>
       <Panel t={t} byId={byId} sel={sel} lay={lay} onStep={chooseStep} back={() => { setPick(null); setStep(null); }} />
     </div>

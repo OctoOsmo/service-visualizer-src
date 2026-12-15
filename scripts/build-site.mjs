@@ -1,8 +1,9 @@
-// Builds the static site (GitHub Pages): both viewers plus every diagram as JSON.
+// Builds the static site (GitHub Pages): the viewer (the service map at /, the Flow Trace demo at /trace.html?demo=1) plus
+// every diagram as JSON in models/.
 //   node scripts/build-site.mjs <outDir> [--cache <cacheDir>] [<repoDir>...]
 // Diagrams come from the cache of collect-diagrams.mjs, then <repoDir>/docs/architecture of each repo given, then
 // models/ (first match of a service name wins).
-// The React Flow viewer must already be built into reactflow-spike/dist (npm run build-site does both).
+// The viewer must already be built into reactflow-spike/dist (npm run build-site does both).
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -19,11 +20,20 @@ if (!outArg) {
 }
 const out = path.resolve(outArg);
 fs.rmSync(out, { recursive: true, force: true });
-fs.cpSync(path.join(root, 'public'), out, { recursive: true });
+const viewer = path.join(root, 'reactflow-spike', 'dist');
+if (!fs.existsSync(path.join(viewer, 'index.html'))) {
+  console.error('reactflow-spike/dist not found: build the viewer first (npm run build-site)');
+  process.exit(1);
+}
+fs.cpSync(viewer, out, { recursive: true });
 fs.mkdirSync(path.join(out, 'models'));
-const rf = path.join(root, 'reactflow-spike', 'dist');
-if (fs.existsSync(rf)) fs.cpSync(rf, path.join(out, 'rf'), { recursive: true });
-else console.warn('reactflow-spike/dist not found: the React Flow viewer is left out');
+// The viewer was at /rf/ before it became the front page: old links (with their ?model=) still arrive.
+fs.mkdirSync(path.join(out, 'rf'));
+fs.writeFileSync(path.join(out, 'rf', 'index.html'), `<!doctype html><meta charset="utf-8"><title>Service map</title>
+<script>location.replace('../' + location.search + location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0; url=../"></noscript>
+<a href="../">The service map has moved</a>
+`);
 
 const sources = [
   ...repoDirs.map(d => ({ repo: path.basename(path.resolve(d)), dir: path.join(path.resolve(d), 'docs', 'architecture') })),

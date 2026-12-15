@@ -111,18 +111,26 @@ Install Plugin from Disk*. `./gradlew test` runs a headless check, `./gradlew ru
 
 ## Web viewer
 
+The viewer is the React app in `reactflow-spike/` (the same one the plugin shows):
+
 ```sh
-npm install
+npm install && (cd reactflow-spike && npm install)
 npm start                       # http://127.0.0.1:8080  (PORT=... to change)
 ```
 
-Open `/?model=<name>` to pick a model (default `order-service`); `&debug` exposes `window.__viz`.
-`npm run build-site -- site [<repo dir>...]` builds a static site with the viewers and the diagrams of `models/` and of
+`npm start` builds the viewer (a few seconds; `NO_BUILD=1` serves the last build) and serves it with the diagrams. Open
+`/?model=<name>` to pick a model (default `order-service`); `&debug` exposes `window.__viz` (used by `snapshot`). For
+work on the viewer itself, `cd reactflow-spike && npm run dev` reloads on every edit (models from `npm start`).
+`npm run build-site -- site [<repo dir>...]` builds a static site with the viewer and the diagrams of `models/` and of
 the repos given (`<repo>/docs/architecture`).
+
+Tests of the viewer: `node --test 'reactflow-spike/src/**/*.test.js'` (its logic), `npm run map-smoke` and
+`npm run trace-smoke` (the Service Map and the Flow Trace page in a headless Chrome; set `CHROME` if it is not found).
 
 GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.2.<run number>` and,
 on `main`, pushes the site to the `gh-pages` branch of the public repo [OctoOsmo/service-visualizer](https://github.com/OctoOsmo/service-visualizer)
-(a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://visualizer.osmosoft.app/](https://visualizer.osmosoft.app/) and the plugin repository
+(a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://visualizer.osmosoft.app/](https://visualizer.osmosoft.app/) (`/rf/`,
+where it used to be, redirects there), the Flow Trace demo at `/trace.html?demo=1` and the plugin repository
 at `/plugin` (`scripts/plugin-repo.mjs` writes the page, the zip and `updatePlugins.xml`, kept for installs that added it as a
 custom repository). It signs the plugin and publishes it to JetBrains Marketplace (secrets `CERTIFICATE_CHAIN`, `PRIVATE_KEY`,
 `PRIVATE_KEY_PASSWORD`, `PUBLISH_TOKEN`). It also pushes the plugin's skill kit with

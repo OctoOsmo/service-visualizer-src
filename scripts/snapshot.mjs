@@ -96,7 +96,7 @@ try {
   // visibility, not display: the zoom presets are measured from the chrome.
   if (want('3-details-r1c1')) {
     const k3 = await page.evaluate(() => window.__viz.presets()[3]);
-    await page.addStyleTag({ content: '#bar, #legend, #zoom, #panel { visibility: hidden !important; }' });
+    await page.addStyleTag({ content: '.bar, .legend, .corner, .panel { visibility: hidden !important; }' });
     const tiles = await page.evaluate(k => {
       const { box } = window.__viz;
       const w = innerWidth / k, h = innerHeight / k, pad = 30;

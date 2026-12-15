@@ -4,6 +4,7 @@ import { F, buildGeometry } from './geometry.js';
 import { BoxNode, ComponentNode, ExternalNode, GroupCoverNode, GroupNode, OverlayNode } from './nodes.jsx';
 import { GeoEdge, flowDirs } from './edges.jsx';
 import { ServicePicker } from './picker.jsx';
+import { wheelGestures } from './wheel.js';
 import { FLOW_SORTS, FlowBar, sortFlows, stepFlow } from './flows.jsx';
 import { BG, DEAD, KIND, TYPE, applyZoom, clamp, smooth } from './theme.js';
 
@@ -81,7 +82,7 @@ export default function App() {
     let loaded = false, seq = 0;
     const load = () => {
       const my = ++seq;
-      fetch(`${import.meta.env.VITE_MODELS || '/models'}/${encodeURIComponent(modelName)}.json`, { cache: 'no-store' })
+      fetch(`${import.meta.env.VITE_MODELS || './models'}/${encodeURIComponent(modelName)}.json`, { cache: 'no-store' })
         .then(r => (r.ok ? r.json() : r.text().then(t => Promise.reject(new Error(r.status === 422 ? t : `models/${modelName}.json: HTTP ${r.status} ${t}`)))))
         .then(async m => {
           const g = await buildGeometry(m);
@@ -245,7 +246,8 @@ export default function App() {
     const el = wrapRef.current;
     if (!el || !geo) return;
     // gestureView: the viewport when the wheel gesture began, restored if a gesture taken for a mouse turns out a trackpad.
-    let wheelPans = false, lastWheel = 0, gk = 1, gestureView = null;
+    const gesture = wheelGestures();
+    let gk = 1, gestureView = null;
     // A mouse wheel moves in coarse notches; glide towards the target zoom instead of jumping.
     const glide = { k: 0, sx: 0, sy: 0, raf: 0 };
     const glideStep = () => {
@@ -268,31 +270,22 @@ export default function App() {
       cancelAnimationFrame(glide.raf);
       glide.raf = 0;
     };
-    // A gesture counts as a mouse wheel (zoom) until it moves sideways, which a trackpad does within a few frames; the
-    // zoom those frames began is undone. A smooth-scrolling wheel starts with tiny fractional steps just like a
-    // trackpad, so step size tells nothing. `touch`: set when the IDE sends the wheel, which applies the same rule.
-    // Pinch arrives as a wheel with ctrl held and is not a sign of a trackpad scroll.
+    // Zoom, pan or pinch: wheel.js. `touch`: set when the IDE sends the wheel.
     const wheel = (e, touch) => {
       stop();
-      if (e.timeStamp - lastWheel > 250) {
-        wheelPans = false;
-        gestureView = rf.getViewport();
-      }
-      lastWheel = e.timeStamp;
-      const pans = touch ?? (!e.ctrlKey && e.deltaMode === 0 && e.deltaX !== 0 ? true : undefined);
-      if (pans !== undefined) {
-        if (pans && !wheelPans && gestureView) {
-          stopGlide();
-          setView(gestureView.x, gestureView.y, gestureView.zoom);
-        }
-        wheelPans = pans;
+      const { timeStamp, deltaMode, deltaX, deltaY, ctrlKey, metaKey, shiftKey } = e;
+      const { action, fresh, undo } = gesture({ timeStamp, deltaMode, deltaX, deltaY, ctrlKey, metaKey, shiftKey, touch });
+      if (fresh) gestureView = rf.getViewport();
+      if (undo && gestureView) {
+        stopGlide();
+        setView(gestureView.x, gestureView.y, gestureView.zoom);
       }
       const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1;
       const v = rf.getViewport();
-      if (e.ctrlKey || e.metaKey) {
+      if (action === 'pinch') {
         stopGlide();
         zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * unit, -60, 60) * 0.01));
-      } else if (e.shiftKey || wheelPans) {
+      } else if (action === 'pan') {
         stopGlide();
         setView(v.x - e.deltaX * unit, v.y - e.deltaY * unit, v.zoom);
       } else glideBy(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * unit, -120, 120) * 0.003));
@@ -403,6 +396,13 @@ export default function App() {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, [model, flyToLevel, setFlow, zoomBy, closePanel]);
+
+  // ---------- Scripts (?debug): scripts/snapshot.mjs drives the view through window.__viz ----------
+  useEffect(() => {
+    if (!params.has('debug') || !geo) return;
+    window.__viz = { flyToLevel, setFlow, presets, setView, box: geo.box };
+    return () => delete window.__viz;
+  }, [geo, flyToLevel, setFlow, presets, setView]);
 
   // ---------- IDE bridge ----------
   const cmd = useRef(null);

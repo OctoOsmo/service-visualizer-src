@@ -1,4 +1,4 @@
-// Nodes are drawn in SVG with the same geometry as the SVG viewer; their text fades in by on-screen size (see fade()).
+// Nodes are drawn in SVG with the geometry of geometry.js; their text fades in by on-screen size (see fade()).
 import { Handle, Position } from '@xyflow/react';
 import { CARD_W, F, GROUP, HEAD, measure, wrap } from './geometry.js';
 import { DEAD, KIND, TYPE, fade } from './theme.js';

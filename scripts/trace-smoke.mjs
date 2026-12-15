@@ -2,62 +2,23 @@
 // a headless Chrome with the traces in scripts/trace-smoke/ (and the demo, and none), and checks what has broken before:
 // errors on the page (a blank tab), a flow pressed against the edges, names cut off, the caret's method not marked.
 // Usage: node scripts/trace-smoke.mjs   (set CHROME=/path/to/chrome if it is not found; exit code 1 on a failure)
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import puppeteer from 'puppeteer-core';
+import { buildPages, checks, launch, newPage, root, serve, sleep } from './smoke-common.mjs';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = path.join(root, 'scripts/trace-smoke');
-const chrome = [
-  process.env.CHROME,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].find(p => p && fs.existsSync(p));
-if (!chrome) {
-  console.error('Chrome not found; set CHROME=/path/to/chrome');
-  process.exit(2);
-}
-
-const out = fs.mkdtempSync(path.join(os.tmpdir(), 'trace-smoke-'));
-execFileSync(path.join(root, 'reactflow-spike/node_modules/.bin/vite'), ['build', '--base', './', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'], {
-  cwd: path.join(root, 'reactflow-spike'), stdio: 'inherit', env: { ...process.env, VITE_CONFIG_NATIVE_IGNORE_WARNING: '1' },
-});
-
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const server = http.createServer((q, r) => {
-  const f = path.join(out, decodeURIComponent(q.url.split('?')[0]));
-  if (!f.startsWith(out) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); }
-  r.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' });
-  fs.createReadStream(f).pipe(r);
-}).listen(0, '127.0.0.1');
-await new Promise(r => server.once('listening', r));
-const base = `http://127.0.0.1:${server.address().port}/trace.html`;
-
-// GitHub's Ubuntu runners do not let Chrome make its sandbox.
-const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: process.env.CI ? ['--no-sandbox'] : [] });
-const failures = [];
-const check = (name, ok, what) => { if (!ok) failures.push(`${name}: ${what}`); };
+const out = buildPages();
+const { server, base } = await serve(out);
+const browser = await launch();
+const { check, report } = checks('Flow Trace page');
 
 /** Opens the page as the plugin does (?ide=1, then svTrace(trace)); [trace] null: the page as it opens, nothing traced. */
 async function open(name, trace, query = 'ide=1') {
-  const page = await browser.newPage();
-  await page.setViewport({ width: 1600, height: 640 });
-  const errors = [];
-  page.on('pageerror', e => errors.push(String(e)));
-  // A missing file shows as "Failed to load resource" without its name: the responses say which (the favicon does not count).
-  page.on('console', m => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(m.text()));
-  page.on('response', r => r.status() >= 400 && !r.url().endsWith('/favicon.ico') && errors.push(`${r.status()} ${r.url()}`));
-  await page.goto(`${base}?${query}`, { waitUntil: 'networkidle0' });
+  const page = await newPage(browser, { height: 640 });
+  await page.goto(`${base}/trace.html?${query}`, { waitUntil: 'networkidle0' });
   if (trace) await page.evaluate(t => window.svTrace(t), trace);
-  await new Promise(r => setTimeout(r, 1200));
-  check(name, errors.length === 0, `errors on the page: ${errors.join(' | ')}`);
+  await sleep(1200);
+  check(name, page.errors.length === 0, `errors on the page: ${page.errors.join(' | ')}`);
   return page;
 }
 
@@ -124,8 +85,4 @@ try {
   fs.rmSync(out, { recursive: true, force: true });
 }
 
-if (failures.length) {
-  console.error(`Flow Trace page: ${failures.length} failed\n  ${failures.join('\n  ')}`);
-  process.exit(1);
-}
-console.log('Flow Trace page: all checks passed');
+report();

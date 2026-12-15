@@ -1,0 +1,62 @@
+// A test model for scripts/map-smoke.mjs (with models/specification.c4): what the example model does not have.
+//   - two neighbours that call each other with different labels (the labels stack across their shared line)
+//   - a service whose name has spaces and other characters (opened by ?model=<name>)
+
+model {
+
+  bank = system 'Bank' {
+    technology 'REST'
+  }
+
+  ledger = system 'Ledger' {
+    technology 'REST'
+  }
+
+  db = database 'Payouts database' {
+    technology 'PostgreSQL'
+  }
+
+  payouts = service 'payout gateway (v2.1)' {
+    technology 'Kotlin'
+    summary 'Payouts → bank → ledger'
+
+    api = controller 'Payout API' {
+      summary 'POST /payouts'
+    }
+    client = component 'Bank client' {
+      summary 'Sends transfers'
+    }
+    repo = repository 'Payout repository' {
+      summary 'Payouts'
+    }
+  }
+
+  bank -[http]-> ledger 'POST /entries (transfer booked)'
+  ledger -[http]-> bank 'GET /statements (daily)'
+  bank -[http]-> payouts.api 'POST /payouts/callback'
+
+  payouts.api -[call]-> payouts.client 'send'
+  payouts.api -[call]-> payouts.repo 'save'
+  payouts.client -[http]-> bank 'POST /transfers'
+  payouts.repo -[sql]-> db 'JDBC'
+}
+
+views {
+  view index {
+    include *
+    autoLayout LeftRight
+  }
+
+  view internals of payouts {
+    include *
+    autoLayout LeftRight
+  }
+
+  dynamic view payout {
+    title 'Pay out'
+    payouts.api -> payouts.client 'Send the transfer.'
+    payouts.client -> bank 'The bank takes it.'
+    bank -> ledger 'The bank books it.'
+    payouts.api -> payouts.repo 'Save the payout.'
+  }
+}

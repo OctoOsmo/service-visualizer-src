@@ -11,7 +11,7 @@ repo; the `service-visualizer` viewer renders it.
 
 `VIZ` below is the service-visualizer folder: `realpath` of this skill's folder is `VIZ/skill/<skill-name>` (if that
 folder has no `models/`, `VIZ` is `~/.service-visualizer`). It is either a checkout of the repo (run `npm install` in it
-once) or the kit the IntelliJ plugin installs in `~/.service-visualizer`, which has `npm run lint-model` but no
+and in its `reactflow-spike/` once) or the kit the IntelliJ plugin installs in `~/.service-visualizer`, which has `npm run lint-model` but no
 `npm start` or `npm run snapshot`. **Read `VIZ/skill/service-diagram/conventions.md` first**: what goes on the diagram, the
 model fields, and where to look in the code.
 

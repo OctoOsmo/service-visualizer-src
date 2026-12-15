@@ -13,7 +13,7 @@ export function ServicePicker({ current, title, subtitle }) {
   const ref = useRef(null);
 
   useEffect(() => {
-    const load = () => fetch(`${import.meta.env.VITE_MODELS || '/models'}/index.json`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : [])).then(setList, () => {});
+    const load = () => fetch(`${import.meta.env.VITE_MODELS || './models'}/index.json`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : [])).then(setList, () => {});
     load();
     addEventListener('sv-reload', load);
     return () => removeEventListener('sv-reload', load);

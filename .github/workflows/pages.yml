@@ -47,12 +47,16 @@ jobs:
           (cd reactflow-spike && npm ci --no-audit --no-fund)
       - name: Check the models
         run: |
-          node --check public/app.js
           npm run -s validate
           for f in models/*.c4; do s=$(basename "$f" .c4); [ "$s" = specification ] || npm run -s lint-model -- "$s"; done
+      - name: Test the viewer's logic
+        run: node --test 'reactflow-spike/src/**/*.test.js'
       # The page the plugin's Flow Trace tab shows, in a headless Chrome (the runner's): a blank tab or a broken layout fails.
       - name: Check the Flow Trace page
         run: node scripts/trace-smoke.mjs
+      # The Service Map the same way: every zoom level and flow of the example and of scripts/map-smoke/, the service picker.
+      - name: Check the Service Map
+        run: node scripts/map-smoke.mjs
       - name: Build the plugin
         working-directory: intellij-plugin
         run: ./gradlew --no-daemon test buildPlugin -PpluginVersion=0.2.${{ github.run_number }}

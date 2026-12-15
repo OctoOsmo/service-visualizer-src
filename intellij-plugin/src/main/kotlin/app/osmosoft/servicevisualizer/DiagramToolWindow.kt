@@ -94,6 +94,40 @@ internal class ViewerState(
     class Flow(val id: String = "", val label: String = "", val color: String? = null, val dead: Boolean = false, val steps: Int = 0)
 }
 
+/** What the diagram tab does when the diagrams are converted again; apart from the browser so it can be tested. */
+internal object DiagramView {
+    sealed interface Next {
+        /** The same service: the page loads its model again, keeping the view. */
+        data object Reload : Next
+        data class Open(val name: String) : Next
+        /** No diagrams, the status page shown: it says why, again. */
+        data object ReloadStatus : Next
+        data object Status : Next
+    }
+
+    /**
+     * Stays on the service the page at [url] shows when it still has a diagram, or when its folder fails to build (the
+     * viewer shows why, over the last good one); else the first service, else the status page.
+     */
+    fun next(url: String, base: String, snap: DiagramService.Snapshot, repoOf: (String) -> String?): Next {
+        val current = modelIn(url, base)
+        return when {
+            current != null && (current in snap.models || repoOf(current)?.let { it in snap.errors } == true) -> Next.Reload
+            snap.names.isNotEmpty() -> Next.Open(snap.names.first())
+            url.endsWith("/status.html") -> Next.ReloadStatus
+            else -> Next.Status
+        }
+    }
+
+    /** The service a viewer page of this project's server ([base]) shows: its `model` parameter. */
+    fun modelIn(url: String, base: String): String? {
+        if (!url.startsWith(base) || url.contains("/status.html")) return null
+        val query = runCatching { URI(url).rawQuery }.getOrNull() ?: return null
+        return query.split('&').map { it.split('=', limit = 2) }.firstOrNull { it[0] == "model" && it.size == 2 }
+            ?.let { URLDecoder.decode(it[1], StandardCharsets.UTF_8) }
+    }
+}
+
 /**
  * The viewer in an embedded browser, with its controls in the tool window title bar (or a toolbar below it when the window is narrow); reloads the diagram, keeping the
  * view, after each conversion.
@@ -457,22 +491,13 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
     private fun showDiagram() {
         val snap = diagrams.snapshot ?: return
         val url = browser.cefBrowser.url.orEmpty()
-        val current = currentModel(url)
-        when {
-            current != null && (current in snap.models || diagrams.knownRepo(current)?.let { it in snap.errors } == true) ->
-                browser.cefBrowser.executeJavaScript("dispatchEvent(new Event('sv-reload'))", url, 0)
-            snap.names.isNotEmpty() -> browser.loadURL(viewerUrl(snap.names.first()))
-            url.endsWith("/status.html") -> browser.cefBrowser.reload()
-            else -> browser.loadURL(diagrams.server.statusUrl)
+        when (val next = DiagramView.next(url, diagrams.server.base, snap, diagrams::knownRepo)) {
+            DiagramView.Next.Reload -> browser.cefBrowser.executeJavaScript("dispatchEvent(new Event('sv-reload'))", url, 0)
+            is DiagramView.Next.Open -> browser.loadURL(viewerUrl(next.name))
+            DiagramView.Next.ReloadStatus -> browser.cefBrowser.reload()
+            DiagramView.Next.Status -> browser.loadURL(diagrams.server.statusUrl)
         }
         ActivityTracker.getInstance().inc()
-    }
-
-    private fun currentModel(url: String): String? {
-        if (!url.startsWith(diagrams.server.base) || url.contains("/status.html")) return null
-        val query = runCatching { URI(url).rawQuery }.getOrNull() ?: return null
-        return query.split('&').map { it.split('=', limit = 2) }.firstOrNull { it[0] == "model" && it.size == 2 }
-            ?.let { URLDecoder.decode(it[1], StandardCharsets.UTF_8) }
     }
 
     private companion object {

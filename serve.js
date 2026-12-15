@@ -1,10 +1,23 @@
+// The viewer (reactflow-spike, built into reactflow-spike/dist on start) with every diagram it can find as /models/*.json.
+const { execFileSync } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const port = process.env.PORT || 8080;
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8' };
-const roots = { models: path.join(__dirname, 'models'), public: path.join(__dirname, 'public') };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml' };
+const roots = { models: path.join(__dirname, 'models'), public: path.join(__dirname, 'reactflow-spike', 'dist') };
+
+// Built on every start, so the page is never older than its sources (a few seconds). Its output goes to stderr: scripts
+// that start this server take its first line on stdout as "ready". NO_BUILD=1 serves the last build as it is.
+if (!process.env.NO_BUILD) {
+  const vite = path.join(__dirname, 'reactflow-spike', 'node_modules', '.bin', 'vite');
+  if (!fs.existsSync(vite)) {
+    console.error('The viewer is not installed: run `npm ci` in reactflow-spike/ once.');
+    process.exit(1);
+  }
+  execFileSync(vite, ['build', '--base', './', '--logLevel', 'warn'], { cwd: path.join(__dirname, 'reactflow-spike'), stdio: ['ignore', 2, 'inherit'] });
+}
 // Where diagrams come from, first match wins: MODELS_DIR (one or more folders of .c4 files, ':'-separated), then
 // <repo>/docs/architecture of every repo next to this one (WORKSPACE, default: the parent folder), then models/.
 const workspace = path.resolve(process.env.WORKSPACE || path.join(__dirname, '..'));

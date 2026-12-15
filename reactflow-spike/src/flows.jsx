@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 
 const flowKey = k => (k < 6 ? ` (${k + 4})` : '');
 
-// Flow order (same as public/app.js): A–Z, largest first (steps, then elements it touches) or as written in the model;
+// Flow order: A–Z, largest first (steps, then elements it touches) or as written in the model;
 // unused flows go last unless kept in model order.
 export const FLOW_SORTS = { name: 'A–Z', size: 'Largest', model: 'As in .c4' };
 export function sortFlows(flows, by) {

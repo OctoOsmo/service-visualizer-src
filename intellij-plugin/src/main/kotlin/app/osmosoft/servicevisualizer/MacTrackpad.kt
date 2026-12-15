@@ -15,10 +15,10 @@ internal object MacTrackpad {
     private val LOG = logger<MacTrackpad>()
 
     /** JCEF's own factor on macOS: one unit of wheel rotation is ten pixels. */
-    private const val PIXELS_PER_UNIT = 10.0
+    internal const val PIXELS_PER_UNIT = 10.0
 
     /** A pause longer than this starts a new gesture. */
-    private const val GESTURE_GAP_MS = 300L
+    internal const val GESTURE_GAP_MS = 300L
 
     /**
      * Two-finger scrolling: JCEF rounds the deltas to whole units of ten pixels, so the page sees coarse integer steps.
@@ -32,21 +32,30 @@ internal object MacTrackpad {
      */
     fun wheel(component: JComponent, send: (Wheel) -> Boolean) {
         if (!SystemInfo.isMac) return
-        var last = 0L
-        var trackpad = false
+        val gesture = Gesture()
         component.addMouseWheelListener { e ->
             if (e.scrollType != MouseWheelEvent.WHEEL_UNIT_SCROLL) return@addMouseWheelListener
-            val r = e.preciseWheelRotation
-            if (r == 0.0) return@addMouseWheelListener
-            if (e.`when` - last > GESTURE_GAP_MS) trackpad = false
-            last = e.`when`
-            // macOS reports a horizontal swipe as a shifted wheel.
-            if (e.isShiftDown) trackpad = true
-            if (LOG.isDebugEnabled) LOG.debug("wheel $r shift=${e.isShiftDown} trackpad=$trackpad")
-            val d = r * PIXELS_PER_UNIT
-            val w = Wheel(e.x, e.y, if (e.isShiftDown) d else 0.0, if (e.isShiftDown) 0.0 else d, e.isControlDown, e.isMetaDown,
-                trackpad)
+            val w = gesture.next(e.`when`, e.preciseWheelRotation, e.isShiftDown, e.x, e.y, e.isControlDown, e.isMetaDown)
+                ?: return@addMouseWheelListener
+            if (LOG.isDebugEnabled) LOG.debug("wheel ${e.preciseWheelRotation} shift=${e.isShiftDown} trackpad=${w.touch}")
             if (send(w)) e.consume()
+        }
+    }
+
+    /** One component's wheel events, in order: which gesture each belongs to and whether it is a trackpad's (see [wheel]). */
+    class Gesture {
+        private var last = Long.MIN_VALUE / 2
+        private var trackpad = false
+
+        /** The wheel for the page, or null for an event that moves nothing. [whenMs]: the event's time. */
+        fun next(whenMs: Long, rotation: Double, shift: Boolean, x: Int = 0, y: Int = 0, ctrl: Boolean = false, meta: Boolean = false): Wheel? {
+            if (rotation == 0.0) return null
+            if (whenMs - last > GESTURE_GAP_MS) trackpad = false
+            last = whenMs
+            // macOS reports a horizontal swipe as a shifted wheel.
+            if (shift) trackpad = true
+            val d = rotation * PIXELS_PER_UNIT
+            return Wheel(x, y, if (shift) d else 0.0, if (shift) 0.0 else d, ctrl, meta, trackpad)
         }
     }
 

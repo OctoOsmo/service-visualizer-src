@@ -1,4 +1,4 @@
-// World geometry of the service map, the same as the SVG viewer (public/app.js): the service is a box; its components are
+// World geometry of the service map: the service is a box; its components are
 // laid out by ELK in "component units" and drawn inside the box scaled by s, so they become readable only when you zoom
 // in. Externals sit in columns left (producers) and right (consumers) of the box; identity providers sit above it.
 // Components may be grouped into modules, drawn as frames inside the box: each module is laid out by ELK on its own,

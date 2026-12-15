@@ -356,11 +356,11 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
         override fun update(e: AnActionEvent) {
-            e.presentation.isEnabled = FileEditorManager.getInstance(project).selectedTextEditor != null
+            e.presentation.isEnabled = project.getService(FileEditorManager::class.java).selectedTextEditor != null
         }
 
         override fun actionPerformed(e: AnActionEvent) {
-            val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return
+            val editor = project.getService(FileEditorManager::class.java).selectedTextEditor ?: return
             val offset = editor.caretModel.offset
             traceAt(project, editor.document, offset) { entry -> showCaret(entry) }
         }

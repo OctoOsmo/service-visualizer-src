@@ -49,7 +49,11 @@ intellijPlatform {
         token = providers.environmentVariable("PUBLISH_TOKEN")
     }
     pluginVerification {
-        ides { recommended() }
+        ides {
+            // -PverifyIde=2025.3.6.3 checks one IDE (quicker than all of them).
+            val one = providers.gradleProperty("verifyIde").orNull
+            if (one != null) create(org.jetbrains.intellij.platform.gradle.IntelliJPlatformType.IntellijIdea, one) else recommended()
+        }
     }
 }
 

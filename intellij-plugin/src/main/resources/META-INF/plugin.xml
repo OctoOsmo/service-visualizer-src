@@ -18,8 +18,9 @@
       draw or update the diagram from the code, following the
       <a href="https://github.com/OctoOsmo/service-diagram-skills">service-diagram skills</a>.</li>
       <li><b>Flow Trace</b> shows one flow through the Java or Kotlin code, class by class and step by step: from an endpoint,
-      a listener, a timer or any method to the database, queues and HTTP calls it ends in. Built by the IDE from the code
-      as it is now, unsaved edits included.</li>
+      a listener, a timer or any method to the database, queues and HTTP calls it ends in. <b>Trace from Caret</b> draws
+      the whole flow that runs through the method you are in and marks where you are. Names and colours come from the
+      diagram. Built by the IDE from the code as it is now, unsaved edits included.</li>
     </ul>
 
     <p><b>What runs on your machine.</b> The plugin needs Node.js 18 or newer to read the model; the viewer runs
@@ -30,7 +31,8 @@
     the skills folders of your agents (<code>~/.claude</code>, <code>~/.copilot</code>, <code>~/.codex</code>,
     <code>~/.junie</code>); your own skills of the same name are kept.</p>
 
-    <p>Open source, MIT license. <a href="https://visualizer.osmosoft.app/">Live example</a></p>
+    <p>Open source, MIT license. Live examples: <a href="https://visualizer.osmosoft.app/">the service map</a> and
+    <a href="https://visualizer.osmosoft.app/trace/">Flow Trace</a>.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>

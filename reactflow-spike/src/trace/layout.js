@@ -1,6 +1,7 @@
 // Lays out a flow trace (see Trace.kt in the plugin) with ELK: where the flow comes in on the left, the classes of the
 // service in the middle inside the service frame, the database, queues and HTTP APIs it ends in on the right.
 import ELK from 'elkjs/lib/elk.bundled.js';
+import { KIND } from '../theme.js';
 
 const elk = new ELK();
 const ctx = document.createElement('canvas').getContext('2d');
@@ -9,6 +10,9 @@ export const measure = (text, size, weight = 400, mono = false) => {
   ctx.font = `${weight} ${size}px ${mono ? 'ui-monospace, Menlo, monospace' : FONT}`;
   return ctx.measureText(text).width;
 };
+
+/** The tag over a class's name, by its kind. */
+export const TAGS = { ...KIND, component: { tag: 'COMPONENT', color: '#cbd5e1' }, class: { tag: 'CLASS', color: '#94a3b8' } };
 
 export const CARD = { pad: 14, head: 50, row: 22, min: 190, max: 420 };
 const EXT = { w: 200, h: 64 };
@@ -41,7 +45,9 @@ export async function layout(t) {
   const cards = t.nodes.map(n => {
     if (n.external) return { n, w: Math.max(EXT.w, measure(n.label, 15, 700) + 64), h: EXT.h };
     const rows = n.methods.map(m => ({ t: (m.from ? '↳ ' : '') + m.signature + '   ' + stepsText(m.steps), indent: 14 * (m.level || 0) }));
-    const w = Math.min(CARD.max, Math.max(CARD.min, measure(n.label, 15, 700) + 2 * CARD.pad, ...rows.map(r => measure(r.t, 12.5, 400, true) + r.indent + 2 * CARD.pad + 16)));
+    // The tag is 10px bold with 1px between letters, on one line ("ENTRY · REST CONTROLLER").
+    const tag = (n.entry ? 'ENTRY · ' : '') + (TAGS[n.kind] || TAGS.class).tag;
+    const w = Math.min(CARD.max, Math.max(CARD.min, measure(n.label, 15, 700) + 2 * CARD.pad, measure(tag, 10, 700) + tag.length + 2 * CARD.pad + 16, ...rows.map(r => measure(r.t, 12.5, 400, true) + r.indent + 2 * CARD.pad + 16)));
     return { n, w, h: CARD.head + Math.max(1, n.methods.length) * CARD.row + 10 };
   });
   // Links: one per pair of nodes and type, with every step that goes along it.
@@ -65,11 +71,12 @@ export async function layout(t) {
       'elk.spacing.edgeNode': '24', 'elk.spacing.edgeEdge': '14',
       'elk.layered.spacing.edgeNodeBetweenLayers': '24', 'elk.layered.spacing.edgeEdgeBetweenLayers': '14',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-      'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+      // Balanced: a node reached from several rows sits between them, the links go into it without a detour.
+      'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF', 'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
       'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER',
     },
     children: [
-      { id: 'trigger', width: Math.max(170, measure(trigger.label, 14, 600) + 40), height: 58,
+      { id: 'trigger', width: Math.max(170, measure(trigger.label, 15, 700) + 2 * 22 + 12, measure(trigger.tag, 10, 700) + 2 * 22 + 12), height: 58,
         layoutOptions: { 'elk.layered.layering.layerConstraint': 'FIRST_SEPARATE' } },
       // Places the flow leaves to on the right; a queue the service also listens to sends the flow back in, so it stays free.
       ...cards.map(c => ({ id: c.n.id, width: c.w, height: c.h,

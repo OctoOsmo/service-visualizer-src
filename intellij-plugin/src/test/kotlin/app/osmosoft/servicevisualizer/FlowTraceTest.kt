@@ -180,6 +180,21 @@ class FlowTraceTest : BasePlatformTestCase() {
         }
     }
 
+    fun testTraceFromCaretReadsTheCodeAsTyped() {
+        val file = myFixture.findFileInTempDir("src/main/java/demo/order/Order.java")
+        val document = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getDocument(file)!!
+        // A method typed a moment ago: in the document, not yet in the code the IDE has read (not committed).
+        com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
+            document.insertString(document.text.lastIndexOf('}'), "    public void freshlyTyped() { }\n")
+        }
+        assertTrue(com.intellij.psi.PsiDocumentManager.getInstance(project).isUncommited(document))
+        var found: FlowEntry? = null
+        val promise = FlowTracePanel.traceAt(project, document, document.text.indexOf("freshlyTyped") + 3) { found = it }
+        com.intellij.testFramework.PlatformTestUtil.waitForPromise(promise)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        assertEquals("freshlyTyped", found?.label?.substringAfter('.')?.substringBefore('('))
+    }
+
     fun testPicksTheEntryABusinessFlowNames() {
         ReadAction.run<RuntimeException> {
             val all = JvmFlowTracer().entries(project)

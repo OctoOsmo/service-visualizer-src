@@ -13,6 +13,8 @@ import com.intellij.psi.PsiAnonymousClass
 import com.intellij.psi.PsiAssignmentExpression
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
+import com.intellij.psi.JavaPsiFacade
+import com.intellij.psi.search.searches.AnnotatedElementsSearch
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiExpressionStatement
 import com.intellij.psi.PsiField
@@ -210,10 +212,14 @@ class JvmFlowTracer : FlowTracer {
     private class Builder(val project: Project, val root: UMethod, val entryLabel: String, val focus: PsiElement? = null) {
         val nodes = LinkedHashMap<String, NodeAcc>()
         val steps = ArrayList<Trace.Step>()
-        /** Methods already followed (by [key]), with the step that first called them (0 for the entry). */
+        /**
+         * Methods already walked (by [key]), whether called by a step or inside their class: the step that first called
+         * them, or for one walked inside its class the first step its body made; 0 when there is none (the entry, or a
+         * method that made no step). A method is walked once: called again, it is a step "as in step N", or nothing.
+         */
         val followed = HashMap<PsiElement, Int>()
-        /** Own methods followed inside their class, without a step of their own. */
-        val inlined = HashSet<PsiElement>()
+        /** Overrides found for a method (by [key]) and the receiver's class: the same call is often made many times. */
+        private val overrides = HashMap<Pair<PsiElement, PsiClass?>, List<PsiMethod>>()
         val stack = HashSet<PsiElement>()
         var truncated = false
         val listeners: Map<String, List<UMethod>> by lazy { jmsListeners(project) }
@@ -271,7 +277,12 @@ class JvmFlowTracer : FlowTracer {
             }
             if (exit(target, qualifier, site, caller, owner, depth, firstArg)) return
             if (!inProject(project, target) || trivial(target)) return
-            val impls = if (hasBody(target)) listOf(target) else implementations(target)
+            // The method itself when it has a body, and what overrides it in the project (narrowed to the receiver's class).
+            val others = if (!hasBody(target) || overridable(target)) {
+                overrides.getOrPut(key(target) to qualifier) { implementations(target, qualifier) }
+            } else emptyList()
+            val impls = (if (hasBody(target)) listOf(target) else emptyList()) + others
+            val firstStep = steps.size + 1
             for (impl in impls.take(MAX_IMPLEMENTATIONS)) {
                 val cls = impl.containingClass ?: continue
                 if (local(cls)) continue
@@ -281,17 +292,29 @@ class JvmFlowTracer : FlowTracer {
                 if (to.id == owner) {
                     to.method(impl, null, from = caller.javaPsi)
                     mark(to, impl, null)
-                    if (k !in stack && inlined.add(k)) walk(u, owner, depth + 1)
+                    if (k !in stack && k !in followed) {
+                        followed[k] = 0
+                        val first = steps.size + 1
+                        walk(u, owner, depth + 1)
+                        if (steps.size >= first) followed[k] = first
+                    }
                     continue
                 }
-                val again = followed[k]
-                val n = step(owner, to.id, "${impl.name}()", "call", depth + 1, site, caller, again, impl)
+                val seen = followed[k]
+                val n = step(owner, to.id, "${impl.name}()", "call", depth + 1, site, caller, seen?.takeIf { it > 0 }, impl)
                 to.method(impl, n)
                 mark(to, impl, n)
-                if (again == null && k !in stack) {
+                if (seen == null && k !in stack) {
                     followed[k] = n
                     walk(u, to.id, depth + 1)
                 }
+            }
+            // More implementations than are shown: the trace is not whole, and the last step of this call says so.
+            val skipped = impls.size - MAX_IMPLEMENTATIONS
+            if (skipped > 0) {
+                truncated = true
+                val i = steps.indexOfLast { it.n >= firstStep && it.depth == depth + 1 }
+                if (i >= 0) steps[i] = steps[i].let { it.copy(note = listOfNotNull(it.note, "+$skipped more implementations not shown").joinToString(" · ")) }
             }
         }
 
@@ -326,11 +349,11 @@ class JvmFlowTracer : FlowTracer {
                         val lc = l.javaPsi.containingClass ?: continue
                         val to = classNode(lc)
                         val k = key(l.javaPsi)
-                        val again = followed[k]
-                        val s = step(queue.id, to.id, "${l.name}()", "async", depth + 2, l, l, again)
+                        val seen = followed[k]
+                        val s = step(queue.id, to.id, "${l.name}()", "async", depth + 2, l, l, seen?.takeIf { it > 0 })
                         to.method(l.javaPsi, s)
                         mark(to, l.javaPsi, s)
-                        if (again == null && k !in stack) {
+                        if (seen == null && k !in stack) {
                             followed[k] = s
                             walk(l, to.id, depth + 2)
                         }
@@ -418,10 +441,10 @@ class JvmFlowTracer : FlowTracer {
         var level = 0
     }
 
-    private companion object {
+    internal companion object {
         const val MAX_STEPS = 400
         const val MAX_DEPTH = 40
-        const val MAX_IMPLEMENTATIONS = 4
+        const val MAX_IMPLEMENTATIONS = 6
         /** Methods looked through on the way up to the entries; past it the answer is "not found". */
         const val MAX_CALLERS = 300
 
@@ -465,6 +488,9 @@ class JvmFlowTracer : FlowTracer {
 
         /** The service's own code: main (not test) sources of the project, not a framework. */
         fun inProject(project: Project, e: PsiElement): Boolean {
+            // A compiled class (a library's, the JDK's) is not the project's: answered before its sources are looked for.
+            if (Jvm.compiled(e)) return false
+            e.containingFile?.virtualFile?.let { if (ProjectFileIndex.getInstance(project).isInLibrary(it)) return false }
             val file = Jvm.source(e)?.containingFile ?: return false
             val f = file.virtualFile ?: return false
             val index = ProjectFileIndex.getInstance(project)
@@ -476,11 +502,23 @@ class JvmFlowTracer : FlowTracer {
         /** Anonymous and local classes: they run later, if at all. */
         fun local(cls: PsiClass) = cls is PsiAnonymousClass || cls.toUElementOfType<UClass>()?.getParentOfType(UMethod::class.java) != null
 
-        fun implementations(m: PsiMethod): List<PsiMethod> =
-            OverridingMethodsSearch.search(m, GlobalSearchScope.projectScope(m.project), true).findAll()
+        /** What overrides [m] in the project, with a body; with [receiver] (the class the call is made on), only its own. */
+        fun implementations(m: PsiMethod, receiver: PsiClass? = null): List<PsiMethod> {
+            val narrow = receiver?.takeIf { it != m.containingClass }
+            return OverridingMethodsSearch.search(m, GlobalSearchScope.projectScope(m.project), true).findAll()
                 .filter { hasBody(it) && inProject(m.project, it) }
+                .filter { o -> narrow == null || o.containingClass?.let { InheritanceUtil.isInheritorOrSelf(it, narrow, true) } == true }
                 .distinctBy { key(it) }
                 .sortedBy { it.containingClass?.qualifiedName }
+        }
+
+        /** A method with a body that a subclass can replace: not final, private or static, in an open class (Kotlin: `open`). */
+        fun overridable(m: PsiMethod): Boolean {
+            val cls = m.containingClass ?: return false
+            if (m.isConstructor || cls.isEnum || cls.isRecord || local(cls)) return false
+            if (listOf(PsiModifier.FINAL, PsiModifier.PRIVATE, PsiModifier.STATIC).any { m.hasModifierProperty(it) }) return false
+            return !cls.hasModifierProperty(PsiModifier.FINAL)
+        }
 
         /** Getters, setters, generated code and `equals`, `hashCode`, `toString`, constructors: plumbing, not steps of a flow. */
         fun trivial(m: PsiMethod): Boolean {
@@ -587,10 +625,16 @@ class JvmFlowTracer : FlowTracer {
         fun httpName(cls: PsiClass): String =
             Jvm.string(cls.toUElementOfType<UClass>()?.findAnnotation(HTTP_INTERFACES[0]), "name", "value") ?: httpName(cls.name.orEmpty())
 
-        fun jmsListeners(project: Project): Map<String, List<UMethod>> =
-            Jvm.classes(Jvm.sourceFiles(project)).flatMap { it.methods.toList() }
+        /** The project's `@JmsListener` methods by destination; found through the index of annotations, not by reading every file. */
+        fun jmsListeners(project: Project): Map<String, List<UMethod>> {
+            val annotation = JavaPsiFacade.getInstance(project).findClass(JMS_LISTENER, GlobalSearchScope.allScope(project)) ?: return emptyMap()
+            return AnnotatedElementsSearch.searchPsiMethods(annotation, GlobalSearchScope.projectScope(project)).findAll()
+                .filter { inProject(project, it) }
+                .mapNotNull { it.toUElementOfType<UMethod>() }
+                .distinctBy { key(it.javaPsi) }
                 .mapNotNull { m -> Jvm.string(m.findAnnotation(JMS_LISTENER), "destination")?.let { it to m } }
                 .groupBy({ it.first }, { it.second })
+        }
 
         fun signature(m: PsiMethod) = "${m.name}(${m.parameterList.parameters.joinToString(", ") { it.type.presentableText }})"
     }

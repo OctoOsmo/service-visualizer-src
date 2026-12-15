@@ -50,9 +50,17 @@ jobs:
           node --check public/app.js
           npm run -s validate
           for f in models/*.c4; do s=$(basename "$f" .c4); [ "$s" = specification ] || npm run -s lint-model -- "$s"; done
+      # The page the plugin's Flow Trace tab shows, in a headless Chrome (the runner's): a blank tab or a broken layout fails.
+      - name: Check the Flow Trace page
+        run: node scripts/trace-smoke.mjs
       - name: Build the plugin
         working-directory: intellij-plugin
         run: ./gradlew --no-daemon test buildPlugin -PpluginVersion=0.2.${{ github.run_number }}
+      # The oldest IntelliJ IDEA the plugin says it supports (since-build 253) and the one it is built against: an API that
+      # one of them lacks (0.2.20 called a companion object 2025.3 does not have) stops the release before Marketplace.
+      - name: Verify the plugin against IntelliJ IDEA
+        working-directory: intellij-plugin
+        run: ./gradlew --no-daemon verifyPlugin -PpluginVersion=0.2.${{ github.run_number }} -PverifyIde=2025.3.6.3,2026.3
       - name: Build the site
         run: |
           npm run -s build-site -- site

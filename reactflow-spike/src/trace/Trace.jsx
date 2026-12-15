@@ -12,7 +12,7 @@ const H = () => (
     <Handle type="source" position={Position.Right} className="h" isConnectable={false} />
   </>
 );
-const TAGS = { ...KIND, component: { tag: 'COMPONENT', color: '#cbd5e1' }, class: { tag: 'CLASS', color: '#94a3b8' } };
+import { TAGS } from './layout.js';
 const linkType = type => (type === 'async' ? 'jms' : TYPE[type] ? type : 'call');
 // A node's look: picked, next to what is picked or hovered, or faded while something else is in focus.
 const state = (sel, id) => (sel.picked === id ? ' picked' : sel.nodes.has(id) ? ' on' : sel.focus ? ' dim' : '');
@@ -168,7 +168,8 @@ function NodeDetails({ n, t, ...p }) {
     <div className="details">
       <span className="tag" style={{ '--accent': tag?.color || '#38bdf8' }}>{n.entry ? `ENTRY · ${tag?.tag}` : tag?.tag || 'WHERE THE FLOW STARTS'}</span>
       <div className="title">{n.label}</div>
-      {n.qualified && <div className="qn">{n.qualified}</div>}
+      {/* Long names wrap after a dot, not inside a word. */}
+      {n.qualified && <div className="qn">{n.qualified.split('.').map((p, i, a) => <span key={i}>{p}{i < a.length - 1 && <>.<wbr /></>}</span>)}</div>}
       {!n.external && n.kind && <div className="kind">{KIND_TEXT[n.kind] || ''}</div>}
       {n.file && <button className="open" onClick={() => open(n.file, n.offset)}>Open in editor</button>}
       {!n.external && n.methods?.length > 0 && (
@@ -214,7 +215,7 @@ function Panel({ t, byId, sel, lay, onStep, back }) {
     <div className="steps glass" ref={ref}>
       {node || link ? (
         <>
-          <div className="steps-head back" onClick={back} title="Esc">← All {t.steps.length} steps</div>
+          <div className="steps-head back" onClick={back} title="Esc">← {t.steps.length === 1 ? 'The step' : `All ${t.steps.length} steps`}</div>
           {node ? <NodeDetails n={node} t={t} byId={byId} sel={sel} onStep={onStep} /> : <LinkDetails l={link} t={t} byId={byId} sel={sel} onStep={onStep} />}
         </>
       ) : (
@@ -267,7 +268,8 @@ export default function Trace() {
       fitted.current = shown;
       setStep(t.focus?.steps?.[0] ?? null);
       setPick(t.focus && !t.focus.steps?.length ? { node: t.focus.node } : null);
-      requestAnimationFrame(() => flow.fitView({ padding: 0.08, maxZoom: 1.1 }));
+      // A number is pixels in React Flow 13 (0.1 was no margin at all).
+      requestAnimationFrame(() => flow.fitView({ padding: { x: '64px', y: '48px' }, maxZoom: 1.5 }));
     }
   }, [lay]);
 
@@ -315,6 +317,7 @@ export default function Trace() {
     return { nodes, edges, entry };
   }, [lay, sel]);
 
+  if (t?.error) return <div className="empty"><b>Could not trace this flow</b><p>{t.error}</p><p>Press Rebuild to try again; the IDE log has the details.</p></div>;
   if (t?.gone) return <div className="empty">The traced method is gone. Choose a flow above, or put the caret in a method and press Trace from Caret.</div>;
   if (!t) return (
     <div className="empty">

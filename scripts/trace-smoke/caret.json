@@ -1,0 +1,91 @@
+{
+ "entry": "GET /account/{id}",
+ "focus": {
+  "node": "as",
+  "signature": "find(UUID)",
+  "steps": [
+   1
+  ]
+ },
+ "nodes": [
+  {
+   "id": "c",
+   "label": "AccountController",
+   "kind": "controller",
+   "entry": true,
+   "methods": [
+    {
+     "name": "get",
+     "signature": "get(UUID)",
+     "steps": []
+    }
+   ]
+  },
+  {
+   "id": "as",
+   "label": "AccountService",
+   "kind": "service",
+   "methods": [
+    {
+     "name": "find",
+     "signature": "find(UUID)",
+     "steps": [
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ar",
+   "label": "AccountRepository",
+   "kind": "repository",
+   "methods": [
+    {
+     "name": "findById",
+     "signature": "findById(ID)",
+     "steps": [
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "id": "db",
+   "label": "Database",
+   "kind": "database",
+   "external": true,
+   "methods": []
+  }
+ ],
+ "steps": [
+  {
+   "n": 1,
+   "from": "c",
+   "to": "as",
+   "method": "find()",
+   "type": "call",
+   "returns": true,
+   "depth": 1
+  },
+  {
+   "n": 2,
+   "from": "as",
+   "to": "ar",
+   "method": "findById()",
+   "type": "call",
+   "returns": true,
+   "depth": 2,
+   "note": "+2 more implementations not shown"
+  },
+  {
+   "n": 3,
+   "from": "ar",
+   "to": "db",
+   "method": "findById",
+   "type": "sql",
+   "returns": true,
+   "depth": 3
+  }
+ ],
+ "truncated": true
+}

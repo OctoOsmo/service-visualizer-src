@@ -1,0 +1,138 @@
+{
+ "entry": "PUT /account/{id}",
+ "truncated": false,
+ "nodes": [
+  {
+   "id": "c",
+   "label": "AccountController",
+   "kind": "controller",
+   "entry": true,
+   "methods": [
+    {
+     "name": "create",
+     "signature": "create(AccountCreateRequest)",
+     "steps": []
+    }
+   ]
+  },
+  {
+   "id": "as",
+   "label": "AccountService",
+   "kind": "service",
+   "methods": [
+    {
+     "name": "create",
+     "signature": "create(AccountCreateRequest)",
+     "steps": [
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ps",
+   "label": "PersonService",
+   "kind": "service",
+   "methods": [
+    {
+     "name": "find",
+     "signature": "find(UUID)",
+     "steps": [
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "id": "pr",
+   "label": "PersonRepository",
+   "kind": "repository",
+   "methods": [
+    {
+     "name": "findById",
+     "signature": "findById(ID)",
+     "steps": [
+      3
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ar",
+   "label": "AccountRepository",
+   "kind": "repository",
+   "methods": [
+    {
+     "name": "save",
+     "signature": "save(S)",
+     "steps": [
+      5
+     ]
+    }
+   ]
+  },
+  {
+   "id": "db",
+   "label": "Database",
+   "kind": "database",
+   "external": true,
+   "methods": []
+  }
+ ],
+ "steps": [
+  {
+   "n": 1,
+   "from": "c",
+   "to": "as",
+   "method": "create()",
+   "type": "call",
+   "returns": true,
+   "depth": 1
+  },
+  {
+   "n": 2,
+   "from": "as",
+   "to": "ps",
+   "method": "find()",
+   "type": "call",
+   "returns": true,
+   "depth": 2
+  },
+  {
+   "n": 3,
+   "from": "ps",
+   "to": "pr",
+   "method": "findById()",
+   "type": "call",
+   "returns": true,
+   "depth": 3
+  },
+  {
+   "n": 4,
+   "from": "pr",
+   "to": "db",
+   "method": "findById",
+   "type": "sql",
+   "returns": true,
+   "depth": 4
+  },
+  {
+   "n": 5,
+   "from": "as",
+   "to": "ar",
+   "method": "save()",
+   "type": "call",
+   "returns": true,
+   "depth": 2
+  },
+  {
+   "n": 6,
+   "from": "ar",
+   "to": "db",
+   "method": "save",
+   "type": "sql",
+   "returns": true,
+   "depth": 3
+  }
+ ]
+}

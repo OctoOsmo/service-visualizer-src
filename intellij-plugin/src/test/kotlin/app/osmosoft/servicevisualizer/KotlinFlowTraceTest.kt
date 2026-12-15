@@ -105,6 +105,57 @@ class KotlinFlowTraceTest : BasePlatformTestCase() {
         assertEquals(setOf("POST /api/orders" to "http", "JMS orders.placed" to "jms"), entries.map { it.label to it.kind }.toSet())
     }
 
+    fun testFollowsAKotlinOverrideOnlyOfAnOpenFunction() {
+        kt(
+            "demo/rules/Rules.kt",
+            """
+            package demo.rules
+            import demo.order.OrderRepository
+            open class Base { open fun handle() {} }
+            class Saving(private val repo: OrderRepository) : Base() { override fun handle() { repo.save(demo.order.Order("1", emptyList())) } }
+            class Plain { fun run() {} }
+            """,
+        )
+        kt(
+            "demo/rules/RulesController.kt",
+            """
+            package demo.rules
+            import org.springframework.web.bind.annotation.*
+            @RestController
+            class RulesController(private val base: Base, private val plain: Plain) {
+                @PostMapping("/rules") fun go() { base.handle(); plain.run() }
+            }
+            """,
+        )
+        ReadAction.run<RuntimeException> {
+            val tracer = JvmFlowTracer()
+            val entry = tracer.entries(project).first { it.label == "POST /rules" }
+            val t = tracer.trace(project, entry.pointer.element!!)!!
+            val ids = t.nodes.map { it.id }
+            assertTrue(ids.toString(), "demo.rules.Saving" in ids && "demo.rules.Base" in ids)
+            assertTrue("the override's save is in the flow", t.steps.any { it.to == "db" })
+            // Kotlin classes and functions are final unless open: nothing to look for (and nothing found).
+            assertFalse(JvmFlowTracer.overridable(com.intellij.psi.JavaPsiFacade.getInstance(project)
+                .findClass("demo.rules.Plain", com.intellij.psi.search.GlobalSearchScope.projectScope(project))!!.findMethodsByName("run", false)[0]))
+        }
+    }
+
+    fun testGoesUpFromAMethodThroughKotlinToTheEntries() {
+        ReadAction.run<RuntimeException> {
+            val scope = com.intellij.psi.search.GlobalSearchScope.projectScope(project)
+            fun method(cls: String, name: String) = com.intellij.psi.JavaPsiFacade.getInstance(project).findClass(cls, scope)!!.findMethodsByName(name, false)[0]
+            val tracer = JvmFlowTracer()
+            // Java, called from a private Kotlin function, called through the Kotlin interface the controller holds.
+            assertEquals(listOf("POST /api/orders"), tracer.entriesReaching(project, method("demo.payment.PaymentClient", "validate")).map { it.label })
+            assertEquals(listOf("JMS orders.placed"), tracer.entriesReaching(project, method("demo.order.Notifier", "tell")).map { it.label })
+            // And the whole flow from the endpoint marks where the method is.
+            val entry = tracer.entries(project).first { it.kind == "http" }
+            val t = tracer.trace(project, entry.pointer.element!!, method("demo.payment.PaymentClient", "validate"))!!
+            assertEquals("demo.payment.PaymentClient", t.focus?.node)
+            assertEquals("validate(Order)", t.focus?.signature)
+        }
+    }
+
     fun testFollowsAKotlinFlowIntoJava() {
         val trace = ReadAction.compute<Trace, RuntimeException> {
             val entry = JvmFlowTracer().entries(project).first { it.kind == "http" }

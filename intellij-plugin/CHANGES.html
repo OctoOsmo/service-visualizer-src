@@ -3,6 +3,12 @@
   a JMS listener, a timer or any method (<i>Trace Flow from Here</i> in the editor's menu) to the database, queues and
   HTTP calls it ends in. Built by the IDE from the code as it is now and rebuilt as you edit; conditions, error handlers
   and loops are marked on the steps.</li>
+  <li>Flow Trace from the caret shows the whole flow the method is in, from its endpoint, listener or timer, with the
+  method marked; the flow's name and colour from the diagram are on the list and on the trace.</li>
+  <li>Flow Trace follows methods a subclass overrides (also Kotlin <code>open</code> ones), shows a method's steps once
+  however it is reached, and says when implementations are left out.</li>
+  <li>Flow Trace is lighter on large projects: rebuilt only while its tab is shown and only for Java or Kotlin edits,
+  without reading library sources; an error in it is shown instead of a spinner that never stops.</li>
   <li><b>Code Check</b> reads Kotlin too: endpoints, listeners, clients and repositories written in Kotlin count.</li>
   <li>Services whose name has spaces or other characters besides letters, digits, <code>_ . -</code> now open
   instead of failing with <i>No diagram named …</i>.</li>

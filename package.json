@@ -9,6 +9,7 @@
     "export": "node scripts/export-model.mjs",
     "lint-model": "node scripts/lint-model.mjs",
     "snapshot": "node scripts/snapshot.mjs",
+    "trace-smoke": "node scripts/trace-smoke.mjs",
     "install-skill": "sh scripts/install-skill.sh",
     "build-site": "cd reactflow-spike && VITE_MODELS=../models npx vite build --base ./ && cd .. && node scripts/build-site.mjs"
   },

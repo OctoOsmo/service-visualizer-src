@@ -102,6 +102,18 @@ class HandlerFlowTraceTest : BasePlatformTestCase() {
         }
     }
 
+    fun testGoesUpFromAKotlinMethodToTheHandlerThatCallsIt() {
+        ReadAction.run<RuntimeException> {
+            val cls = com.intellij.psi.JavaPsiFacade.getInstance(project).findClass("demo.service.LineupService", com.intellij.psi.search.GlobalSearchScope.projectScope(project))!!
+            val tracer = JvmFlowTracer()
+            assertEquals(listOf("command(\"lineup\")"), tracer.entriesReaching(project, cls.findMethodsByName("show", false)[0]).map { it.label })
+            assertEquals(listOf("pollAnswer"), tracer.entriesReaching(project, cls.findMethodsByName("vote", false)[0]).map { it.label })
+            // Repo.save() is reached from the poll handler and from the worker, which nothing calls: only the handler.
+            val repo = com.intellij.psi.JavaPsiFacade.getInstance(project).findClass("demo.service.Repo", com.intellij.psi.search.GlobalSearchScope.projectScope(project))!!
+            assertEquals(listOf("pollAnswer"), tracer.entriesReaching(project, repo.findMethodsByName("save", false)[0]).map { it.label })
+        }
+    }
+
     fun testAWorkerStartsInItsOnlyMethod() {
         ReadAction.run<RuntimeException> {
             val file = myFixture.findFileInTempDir("src/main/kotlin/demo/service/UnpinWorker.kt")

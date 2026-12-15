@@ -35,13 +35,20 @@ import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.SmartPsiElementPointer
-import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiManager
+import com.intellij.psi.PsiTreeChangeAdapter
+import com.intellij.psi.PsiTreeChangeEvent
+import com.intellij.openapi.wm.ex.ToolWindowManagerListener
+import com.intellij.ui.content.ContentManagerEvent
+import com.intellij.ui.content.ContentManagerListener
 import com.intellij.ui.AnimatedIcon
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
 import com.intellij.util.Alarm
 import com.intellij.util.concurrency.AppExecutorUtil
+import org.jetbrains.concurrency.CancellablePromise
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
@@ -78,6 +85,11 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
     private var json: String? = null
     private var tracing = false
     private var loaded = false
+    /** The code changed while the tab was hidden: rebuild when it is shown. */
+    private var stale = false
+    /** The list of entries is older than the code; reloaded when the list is opened, at most every [ENTRIES_EVERY_MS]. */
+    private var entriesStale = false
+    private var entriesLoadedAt = 0L
 
     init {
         setContent(browser.component)
@@ -112,8 +124,22 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         toolbar.targetComponent = this
         setToolbar(toolbar.component)
 
-        // Fresh code: rebuild the trace (and the list of entries) shortly after the code stops changing.
-        project.messageBus.connect(parent).subscribe(PsiModificationTracker.TOPIC, PsiModificationTracker.Listener { schedule() })
+        // Fresh code: rebuild the trace shortly after Java or Kotlin code stops changing; other files do not change a trace.
+        PsiManager.getInstance(project).addPsiTreeChangeListener(object : PsiTreeChangeAdapter() {
+            override fun childAdded(e: PsiTreeChangeEvent) = changed(e)
+            override fun childRemoved(e: PsiTreeChangeEvent) = changed(e)
+            override fun childReplaced(e: PsiTreeChangeEvent) = changed(e)
+            override fun childMoved(e: PsiTreeChangeEvent) = changed(e)
+            override fun childrenChanged(e: PsiTreeChangeEvent) = changed(e)
+            override fun propertyChanged(e: PsiTreeChangeEvent) = changed(e)
+        }, parent)
+        // A hidden tab is rebuilt when it is shown again.
+        toolWindow.contentManager.addContentManagerListener(object : ContentManagerListener {
+            override fun selectionChanged(event: ContentManagerEvent) = whenShown()
+        })
+        project.messageBus.connect(parent).subscribe(ToolWindowManagerListener.TOPIC, object : ToolWindowManagerListener {
+            override fun stateChanged(manager: ToolWindowManager) = whenShown()
+        })
         DumbService.getInstance(project).runWhenSmart { loadEntries() }
         // The diagrams' flows change with the .c4 files.
         project.service<DiagramService>().addListener(parent) {
@@ -126,7 +152,8 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         focus = null
         reaching = emptyList()
         current = entry
-        currentFlow = flow
+        // An entry traced from the caret is named and coloured as the diagram's flow it starts, as when picked from the list.
+        currentFlow = flow ?: entry.pointer.element?.let { el -> flows.firstOrNull { f -> f.entries.any { it.pointer.element == el } }?.label }
         trace()
     }
 
@@ -145,16 +172,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         val known = flows
         val listed = entries.orEmpty()
         ReadAction.nonBlocking<List<Pair<FlowEntry, String?>>> {
-            val element = at.pointer.element ?: return@nonBlocking emptyList()
-            val found = FlowTracer.EP.extensionList.flatMap { it.entriesReaching(project, element) }
-            // The very entries of the list (same objects), so the list can mark them.
-            found.map { e ->
-                val el = e.pointer.element
-                val flow = known.firstOrNull { f -> f.entries.any { it.pointer.element == el } }
-                val same = flow?.entries?.firstOrNull { it.pointer.element == el } ?: listed.firstOrNull { it.pointer.element == el } ?: e
-                same to flow?.label
-            }
-                .sortedWith(compareBy({ it.second == null }, { ENTRY_ORDER.indexOf(it.first.kind).let { i -> if (i < 0) 99 else i } }))
+            guarded { reachingFrom(at, known, listed) }.getOrDefault(emptyList())
         }
             .inSmartMode(project)
             .expireWith(parent)
@@ -171,31 +189,74 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
             .submit(AppExecutorUtil.getAppExecutorService())
     }
 
+    private fun reachingFrom(at: FlowEntry, known: List<BusinessFlows.Flow>, listed: List<FlowEntry>): List<Pair<FlowEntry, String?>> {
+            val element = at.pointer.element ?: return emptyList()
+            val found = FlowTracer.EP.extensionList.flatMap { it.entriesReaching(project, element) }
+            // The very entries of the list (same objects), so the list can mark them.
+            return found.map { e ->
+                val el = e.pointer.element
+                val flow = known.firstOrNull { f -> f.entries.any { it.pointer.element == el } }
+                val same = flow?.entries?.firstOrNull { it.pointer.element == el } ?: listed.firstOrNull { it.pointer.element == el } ?: e
+                same to flow?.label
+            }
+                .sortedWith(compareBy({ it.second == null }, { ENTRY_ORDER.indexOf(it.first.kind).let { i -> if (i < 0) 99 else i } }))
+    }
+
+    private fun changed(e: PsiTreeChangeEvent) {
+        val file = e.file ?: e.child as? PsiFile ?: e.element as? PsiFile
+        // A file of another language changed; a directory change (a file added, moved or removed) may be code.
+        if (file != null && file.language.id !in CODE_LANGUAGES) return
+        schedule()
+    }
+
+    private val shown get() = toolWindow.isVisible && toolWindow.contentManager.selectedContent?.component === this
+
+    private fun whenShown() {
+        if (!stale || !shown) return
+        stale = false
+        if (current != null) trace()
+    }
+
+    /** After an edit: the trace is rebuilt (now, or when the tab is shown); the list only when it is next opened. */
     private fun schedule() {
+        entriesStale = true
         alarm.cancelAllRequests()
         alarm.addRequest({
             ApplicationManager.getApplication().invokeLater({
-                if (current != null) trace()
-                entries = null
-                loadEntries()
+                if (!shown) stale = true
+                else if (current != null) trace()
             }, { project.isDisposed })
         }, REBUILD_DELAY_MS)
     }
 
+    /** The list keeps the entries it has until the new ones are ready. */
     private fun loadEntries() {
-        ReadAction.nonBlocking<Pair<List<FlowEntry>, List<BusinessFlows.Flow>>> {
-            val all = FlowTracer.EP.extensionList.flatMap { it.entries(project) }
-            all to runCatching { BusinessFlows.match(project, all) }.onFailure { if (it is ProcessCanceledException) throw it else LOG.warn(it) }.getOrDefault(emptyList())
+        entriesStale = false
+        entriesLoadedAt = System.currentTimeMillis()
+        ReadAction.nonBlocking<Pair<List<FlowEntry>, List<BusinessFlows.Flow>>?> {
+            guarded {
+                val all = FlowTracer.EP.extensionList.flatMap { it.entries(project) }
+                all to runCatching { BusinessFlows.match(project, all) }.onFailure { if (it is ProcessCanceledException) throw it else LOG.warn(it) }.getOrDefault(emptyList())
+            }.getOrNull()
         }
             .inSmartMode(project)
             .expireWith(parent)
             .coalesceBy(this, "entries")
             .finishOnUiThread(ModalityState.any()) {
-                entries = it.first
-                flows = it.second
+                if (it == null) {
+                    if (entries == null) entries = emptyList()
+                } else {
+                    entries = it.first
+                    flows = it.second
+                }
                 ActivityTracker.getInstance().inc()
             }
             .submit(AppExecutorUtil.getAppExecutorService())
+    }
+
+    /** Reloads the list if the code changed since; not more often than every [ENTRIES_EVERY_MS]. */
+    private fun refreshEntries() {
+        if (entriesStale && System.currentTimeMillis() - entriesLoadedAt > ENTRIES_EVERY_MS) loadEntries()
     }
 
     private fun trace() {
@@ -203,16 +264,18 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         val at = focus?.takeIf { it !== current }?.pointer
         tracing = true
         ActivityTracker.getInstance().inc()
-        ReadAction.nonBlocking<String?> {
-            val element = pointer.element ?: return@nonBlocking null
-            FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.trace(project, element, at?.element) }?.let { Gson().toJson(it) }
+        ReadAction.nonBlocking<String> {
+            guarded {
+                val element = pointer.element ?: return@guarded GONE
+                FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.trace(project, element, at?.element) }?.let { Gson().toJson(it) } ?: GONE
+            }.getOrElse { Gson().toJson(mapOf("error" to (it.message ?: it.javaClass.simpleName))) }
         }
             .inSmartMode(project)
             .expireWith(parent)
             .coalesceBy(this, "trace")
             .finishOnUiThread(ModalityState.any()) { result ->
                 tracing = false
-                json = result ?: GONE
+                json = result
                 push()
                 ActivityTracker.getInstance().inc()
             }
@@ -237,7 +300,8 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
                 // The same title as the flow picked from the list, and where the caret is in it.
                 f != null && f !== c -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null, "● ${f.label}").joinToString("  ·  ")
                 f != null && reaching.isEmpty() && !tracing -> "${f.label}  ·  not reached from any entry point"
-                else -> listOfNotNull(currentFlow, c.label, c.owner).joinToString("  ·  ")
+                // The entry's class is in the trace's ENTRY card; named only when there is no flow name.
+                else -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null).joinToString("  ·  ")
             }
             e.presentation.icon = when {
                 tracing -> AnimatedIcon.Default.INSTANCE
@@ -250,6 +314,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         }
 
         override fun createPopupActionGroup(button: JComponent, context: DataContext): DefaultActionGroup {
+            refreshEntries()
             val group = DefaultActionGroup()
             val all = entries.orEmpty()
             if (all.isEmpty()) {
@@ -381,6 +446,21 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
     companion object {
         const val TAB = "Flow Trace"
         private const val REBUILD_DELAY_MS = 800
+        private const val ENTRIES_EVERY_MS = 5_000L
+        private val CODE_LANGUAGES = setOf("JAVA", "kotlin")
+
+        /**
+         * Runs [block]; an error of the tracer (not a cancellation, which goes on up) is logged and returned, so the panel
+         * never waits for a result that does not come.
+         */
+        internal fun <T> guarded(block: () -> T): Result<T> = try {
+            Result.success(block())
+        } catch (e: ProcessCanceledException) {
+            throw e
+        } catch (e: Exception) {
+            LOG.warn("Flow Trace failed", e)
+            Result.failure(e)
+        }
         private val LOG = logger<FlowTracePanel>()
         /** Shown when the traced method no longer exists. */
         private const val GONE = """{"gone":true}"""
@@ -400,12 +480,14 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         val supported get() = FlowTracer.EP.extensionList.isNotEmpty()
 
         /** Finds the flow entry for [offset] of [document] in the background, then hands it to [then] on the EDT. */
-        fun traceAt(project: Project, document: com.intellij.openapi.editor.Document, offset: Int, then: (FlowEntry) -> Unit) {
+        fun traceAt(project: Project, document: com.intellij.openapi.editor.Document, offset: Int, then: (FlowEntry) -> Unit): CancellablePromise<FlowEntry?> =
             ReadAction.nonBlocking<FlowEntry?> {
                 val file = PsiDocumentManager.getInstance(project).getPsiFile(document) ?: return@nonBlocking null
+                // The caret's offset is in the text as typed: the code is read once it is committed (withDocumentsCommitted).
                 val element: PsiElement = file.findElementAt(offset) ?: return@nonBlocking null
-                FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.entryAt(element) }
+                guarded { FlowTracer.EP.extensionList.firstNotNullOfOrNull { it.entryAt(element) } }.getOrNull()
             }
+                .withDocumentsCommitted(project)
                 .inSmartMode(project)
                 .finishOnUiThread(ModalityState.nonModal()) { entry ->
                     if (entry != null) then(entry)
@@ -415,7 +497,6 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
                     )
                 }
                 .submit(AppExecutorUtil.getAppExecutorService())
-        }
 
         /** Opens the Flow Trace tab and traces [entry] in it. */
         fun open(project: Project, entry: FlowEntry) {

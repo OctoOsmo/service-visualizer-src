@@ -5,6 +5,7 @@ import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.psi.PsiClassOwner
+import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
@@ -96,7 +97,15 @@ internal object Jvm {
     private fun join(a: String, b: String) = ("/" + listOf(a, b).joinToString("/") { it.trim('/') }.trim('/')).let { if (it == "/") "/" else it }
 
     /** Where code of [e] is, in the file the user edits (a Kotlin function, not its Java view). */
-    fun source(e: PsiElement?): PsiElement? = e?.navigationElement ?: e
+    fun source(e: PsiElement?): PsiElement? = if (e == null || compiled(e)) e else e.navigationElement ?: e
+
+    /**
+     * Code read from a `.class` file (a library's, the JDK's), Java or Kotlin: its navigation element is its sources, found
+     * or decompiled; slow, and never needed.
+     */
+    fun compiled(e: PsiElement): Boolean =
+        // Not "a compiled file": the project's own Kotlin is seen from Java through such a file too (its file is the .kt).
+        e is PsiCompiledElement || e.containingFile?.virtualFile?.extension == "class"
 
     fun url(e: PsiElement?): String? = source(e)?.containingFile?.virtualFile?.url
 

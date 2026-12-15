@@ -568,6 +568,10 @@ export default function App() {
       {!IDE && <div ref={barRef} className="bar glass">
         <ServicePicker current={modelName} title={model?.title || 'Loading…'} subtitle={model?.subtitle} />
         {model && <FlowBar flows={model.flows} flow={flow} setFlow={setFlow} menuOpen={flowMenu} setMenuOpen={setFlowMenu} sort={flowSort} setSort={setFlowSort} />}
+        {/* The site only (the bar is not shown in the IDE, where Flow Trace is a tab of its own): an example trace. */}
+        <a className="bar-link" href="trace.html?demo=1" title="What the IntelliJ plugin draws from the code: one request, call by call">
+          Flow Trace
+        </a>
         <div className="seg" title="Detail level (1, 2, 3)">
           {LEVELS.map((l, i) => (
             <button key={l} className={level === i + 1 ? 'active' : ''} onClick={() => flyToLevel(i + 1)}>

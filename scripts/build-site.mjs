@@ -1,4 +1,4 @@
-// Builds the static site (GitHub Pages): the viewer (the service map at /, the Flow Trace demo at /trace.html?demo=1) plus
+// Builds the static site (GitHub Pages): the viewer (the service map at /, the Flow Trace example at /trace/) plus
 // every diagram as JSON in models/.
 //   node scripts/build-site.mjs <outDir> [--cache <cacheDir>] [<repoDir>...]
 // Diagrams come from the cache of collect-diagrams.mjs, then <repoDir>/docs/architecture of each repo given, then
@@ -27,6 +27,13 @@ if (!fs.existsSync(path.join(viewer, 'index.html'))) {
 }
 fs.cpSync(viewer, out, { recursive: true });
 fs.mkdirSync(path.join(out, 'models'));
+// /trace/: a short address of the Flow Trace example.
+fs.mkdirSync(path.join(out, 'trace'));
+fs.writeFileSync(path.join(out, 'trace', 'index.html'), `<!doctype html><meta charset="utf-8"><title>Flow Trace</title>
+<script>location.replace('../trace.html?demo=1' + location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0; url=../trace.html?demo=1"></noscript>
+<a href="../trace.html?demo=1">Flow Trace example</a>
+`);
 // The viewer was at /rf/ before it became the front page: old links (with their ?model=) still arrive.
 fs.mkdirSync(path.join(out, 'rf'));
 fs.writeFileSync(path.join(out, 'rf', 'index.html'), `<!doctype html><meta charset="utf-8"><title>Service map</title>

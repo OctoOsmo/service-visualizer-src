@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Background, BaseEdge, Handle, Position, ReactFlow, useReactFlow } from '@xyflow/react';
 import { KIND, TYPE } from '../theme.js';
-import { CARD, layout, stepsText } from './layout.js';
+import { CARD, TAGS, layout, stepsText } from './layout.js';
 
 const open = (file, offset) => file && window.svIdeOpen?.(JSON.stringify({ file, offset }));
 const H = () => (
@@ -12,10 +12,12 @@ const H = () => (
     <Handle type="source" position={Position.Right} className="h" isConnectable={false} />
   </>
 );
-import { TAGS } from './layout.js';
 const linkType = type => (type === 'async' ? 'jms' : TYPE[type] ? type : 'call');
 // A node's look: picked, next to what is picked or hovered, or faded while something else is in focus.
 const state = (sel, id) => (sel.picked === id ? ' picked' : sel.nodes.has(id) ? ' on' : sel.focus ? ' dim' : '');
+
+/** Opened on the site as an example (?demo=1), not in the IDE. */
+const DEMO = new URLSearchParams(location.search).has('demo');
 
 // Dots running along a link, as on the map: forward for the call, back for the answer.
 function Particles({ d, dirs, color, hidden }) {
@@ -330,6 +332,14 @@ export default function Trace() {
   );
   return (
     <div className="trace">
+      {DEMO && (
+        <div className="demo-note">
+          <a className="back" href="./">← Service map</a>
+          <span><b>An example.</b> In IntelliJ IDEA the Service Visualizer plugin draws this from your code: pick an endpoint, a
+            listener or a timer, or put the caret in any method.</span>
+          <a className="get" href="https://plugins.jetbrains.com/plugin/36843" target="_blank" rel="noopener">Get the plugin</a>
+        </div>
+      )}
       <div className="canvas">
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} minZoom={0.05} maxZoom={3}
           nodesConnectable={false} elementsSelectable={false} proOptions={{ hideAttribution: true }}

@@ -130,7 +130,8 @@ Tests of the viewer: `node --test 'reactflow-spike/src/**/*.test.js'` (its logic
 GitHub Actions (`.github/workflows/pages.yml`) checks the models, builds the plugin as version `0.2.<run number>` and,
 on `main`, pushes the site to the `gh-pages` branch of the public repo [OctoOsmo/service-visualizer](https://github.com/OctoOsmo/service-visualizer)
 (a deploy key in the `PAGES_DEPLOY_KEY` secret), whose GitHub Pages serve it: the viewer with the example model at [https://visualizer.osmosoft.app/](https://visualizer.osmosoft.app/) (`/rf/`,
-where it used to be, redirects there), the Flow Trace demo at `/trace.html?demo=1` and the plugin repository
+where it used to be, redirects there), the Flow Trace example at `/trace/` (linked from the map's bar; `/trace.html?demo=1`, or `?demo=caret` as traced from the
+caret) and the plugin repository
 at `/plugin` (`scripts/plugin-repo.mjs` writes the page, the zip and `updatePlugins.xml`, kept for installs that added it as a
 custom repository). It signs the plugin and publishes it to JetBrains Marketplace (secrets `CERTIFICATE_CHAIN`, `PRIVATE_KEY`,
 `PRIVATE_KEY_PASSWORD`, `PUBLISH_TOKEN`). It also pushes the plugin's skill kit with

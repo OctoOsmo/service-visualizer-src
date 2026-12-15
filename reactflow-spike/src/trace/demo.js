@@ -1,4 +1,4 @@
-// A sample trace in the shape the plugin sends (Trace.kt), for development and screenshots: trace.html?demo=1
+// A sample trace in the shape the plugin sends (Trace.kt), for development and screenshots: trace.html?demo=1 (?demo=caret: as traced from the caret)
 const m = (name, signature, steps) => ({ name, signature, steps, offset: 0 });
 export default {
   entry: 'POST /api/orders',

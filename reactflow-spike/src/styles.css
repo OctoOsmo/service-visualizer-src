@@ -50,6 +50,10 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 button { font: inherit; color: var(--text); background: #111a2e; border: 1px solid #263450; border-radius: 999px; padding: 6px 12px;
   font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: background .15s, border-color .15s; }
 button:hover { background: #17233d; border-color: #33466b; }
+.bar-link { margin-left: auto; color: var(--text); text-decoration: none; font-size: 13px; white-space: nowrap; padding: 6px 12px;
+  border: 1px solid #263450; border-radius: 999px; background: #111a2e; transition: background .15s, border-color .15s; }
+.bar-link:hover { background: #17233d; border-color: #33466b; }
+.bar-link + .seg { margin-left: -6px; }
 .icon-btn { width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 17px; }
 
 .bar { position: absolute; top: 14px; left: 14px; right: 14px; z-index: 10; display: flex; align-items: center; gap: 18px; padding: 10px 14px; }

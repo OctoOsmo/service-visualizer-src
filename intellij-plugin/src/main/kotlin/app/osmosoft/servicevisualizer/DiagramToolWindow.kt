@@ -119,6 +119,43 @@ internal object DiagramView {
         }
     }
 
+    /**
+     * How wide the tool window must be for its title bar to hold everything on one line without squeezing: the window's
+     * name, the tabs, the map's controls (as wide as the texts they show now: the service, the longest flow name) and the
+     * diagram's own actions. Below it the map's controls go to a toolbar of their own. [measure]: a text's width in the
+     * title bar's font; [px]: a size in unscaled pixels, scaled.
+     */
+    fun titleBarWidth(s: ViewerState?, windowTitle: String, tabs: List<String>, measure: (String) -> Int, px: (Int) -> Int): Int {
+        val icon = px(28)        // an icon button with its margins
+        val text = px(22)        // the padding of a text button or tab
+        val combo = px(44)       // a combo's padding and arrow
+        val flows = s?.flows.orEmpty()
+        val service = measure(s?.title ?: s?.model ?: "") + px(16) + combo
+        val flow = if (flows.isEmpty()) 0
+        else (flows.map { if (it.dead) "✕ ${it.label}" else it.label } + "No flow").maxOf(measure) + px(14) + combo + 2 * icon
+        val levels = listOf("Overview", if (s?.modules == true) "Modules" else "Components", "Details").sumOf { measure(it) + text }
+        val viewer = service + flow + levels + 2 * icon + measure("Legend") + measure("Map") + 2 * text + 3 * px(10)
+        // Code Check with a number of findings, the agent's longest text, the dropdown, Refresh, Open in Browser, Settings, the
+        // tool window's menu and Hide.
+        val diagram = measure("Code Check (99)") + measure("Agent running…").coerceAtLeast(measure("Update with Agent")) +
+            2 * (px(16) + text) + 6 * icon
+        val head = measure(windowTitle) + px(20) + tabs.sumOf { measure(it) + text }
+        return head + viewer + diagram + px(24)
+    }
+
+    /**
+     * The same for the Flow Trace tab: the flow picker as wide as its text now ([pickerText]), Group by Flow, Trace from
+     * Caret, Rebuild, and the tool window's own buttons (the map's Code Check and agent are not shown there).
+     */
+    fun traceTitleBarWidth(pickerText: String, windowTitle: String, tabs: List<String>, measure: (String) -> Int, px: (Int) -> Int): Int {
+        val icon = px(28)
+        val text = px(22)
+        val picker = measure(pickerText) + px(16) + px(44)
+        val controls = picker + icon + measure("Trace from Caret") + px(16) + text + icon
+        val head = measure(windowTitle) + px(20) + tabs.sumOf { measure(it) + text }
+        return head + controls + 5 * icon + px(24)
+    }
+
     /** The service a viewer page of this project's server ([base]) shows: its `model` parameter. */
     fun modelIn(url: String, base: String): String? {
         if (!url.startsWith(base) || url.contains("/status.html")) return null
@@ -145,6 +182,8 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
 
     /** The viewer's state, null while no diagram is shown. Read and written on the EDT. */
     private var state: ViewerState? = null
+    /** Puts the map's controls in the title bar or in a toolbar of their own, whichever fits (set up in init). */
+    private var place: () -> Unit = {}
 
     val shownModel get() = state?.model
 
@@ -215,10 +254,19 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
         // toolbar of their own that does.
         toolWindow.setTitleActions(diagramActions)
         var inTitle: Boolean? = null
-        val place = {
-            // The title bar is the tool window's, shared by its tabs: the map's controls go there only while the map is shown.
+        place = place@{
+            // The title bar is the tool window's, shared by its tabs: the map's controls go there only while the map is shown,
+            // and only while they fit with the rest (the title bar squeezes what does not fit, and hides the tabs).
             val shown = toolWindow.contentManager.selectedContent?.component === this
-            val wide = shown && width >= JBUI.scale(TITLE_BAR_MIN_WIDTH)
+            // The tab shown sets the title bar's controls (the Flow Trace tab its own); this one sets them again when shown.
+            if (!shown) {
+                inTitle = null
+                return@place
+            }
+            val fm = getFontMetrics(JBUI.Fonts.label())
+            val need = DiagramView.titleBarWidth(state, toolWindow.stripeTitle, toolWindow.contentManager.contents.mapNotNull { it.displayName },
+                fm::stringWidth, JBUI::scale)
+            val wide = width >= need
             if (wide != inTitle) {
                 inTitle = wide
                 (toolWindow as? ToolWindowEx)?.setTabActions(*(if (wide) viewer else emptyList()).toTypedArray())
@@ -243,6 +291,8 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
 
     private fun showState(s: ViewerState?) {
         state = s
+        // Another service or other flows: other texts in the title bar, which may no longer fit (or fit again).
+        place()
         if (s != null) {
             props.setValue(LEGEND_KEY, s.legend)
             props.setValue(MAP_KEY, s.map)
@@ -504,8 +554,6 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
         const val LEGEND_KEY = "service.visualizer.legend"
         const val MAP_KEY = "service.visualizer.map"
         const val ZOOM_STEP = 1.6
-        /** Wide enough for the title, the viewer's controls with a long flow name, and the title bar's own buttons. */
-        const val TITLE_BAR_MIN_WIDTH = 1250
         val EMPTY_DOT = ColorIcon(JBUI.scale(10), java.awt.Color.GRAY, true)
     }
 }

@@ -77,4 +77,18 @@ tasks.processResources {
 }
 
 // The sandbox IDE logs the viewer's requests (idea.log), handy to see what the embedded browser loads.
-tasks.runIde { jvmArgs("-Didea.log.debug.categories=#app.osmosoft.servicevisualizer", "-Dide.browser.jcef.debug.port=9229") }
+tasks.runIde {
+    jvmArgs("-Didea.log.debug.categories=#app.osmosoft.servicevisualizer", "-Dide.browser.jcef.debug.port=9229")
+    // IDEs from 2026.3 ask where each plugin was installed from ("Cannot update plugin"); the sandbox's is a local build. With
+    // Marketplace as its source the question is not asked, and no update is offered: Marketplace has lower versions than 999.0-local.
+    val options = sandboxConfigDirectory.dir("options")
+    doFirst {
+        val file = options.get().file("pluginUpdateSources.xml").asFile
+        val entry = """<entry pluginId="app.osmosoft.service-visualizer"><updateSource host="https://plugins.jetbrains.com/pluginManager" /></entry>"""
+        val text = if (file.exists()) file.readText() else """<application><component name="PluginUpdateSources"><sources></sources></component></application>"""
+        if ("app.osmosoft.service-visualizer" !in text) {
+            file.parentFile.mkdirs()
+            file.writeText(text.replaceFirst(Regex("<sources\\s*/>"), "<sources></sources>").replaceFirst("<sources>", "<sources>$entry"))
+        }
+    }
+}

@@ -44,4 +44,42 @@ class DiagramViewTest : TestCase() {
         assertEquals(Next.ReloadStatus, DiagramView.next("${base}status.html", base, snap(), { null }))
         assertEquals(Next.Status, DiagramView.next(url("gone"), base, snap(), { null }))
     }
+
+    private fun width(s: ViewerState?, tabs: List<String> = listOf("Map", "Flow Trace")) =
+        DiagramView.titleBarWidth(s, "Service Diagram", tabs, { it.length * 7 }, { it })
+    private fun state(vararg flows: String, model: String = "PgJsonbDemo", modules: Boolean = false) =
+        ViewerState(model = model, flows = flows.map { ViewerState.Flow(id = it, label = it) }, modules = modules)
+
+    fun testTheTitleBarNeedsRoomForTheLongestFlowNotTheOneShown() {
+        val short = width(state("Find a person"))
+        val long = width(state("Find a person", "Search persons by their JSON attributes and accounts"))
+        assertEquals(("Search persons by their JSON attributes and accounts".length - "Find a person".length) * 7, long - short)
+    }
+
+    fun testTheTitleBarGrowsWithTheServiceNameTheTabsAndTheLevels() {
+        assertTrue(width(state(model = "a much longer service name")) > width(state()))
+        assertTrue(width(state(), tabs = listOf("Map", "Flow Trace")) > width(state(), tabs = emptyList()))
+        // "Components" is longer than "Modules".
+        assertTrue(width(state(modules = false)) > width(state(modules = true)))
+    }
+
+    fun testNoFlowsNoFlowControls() {
+        assertTrue(width(state("x")) - width(state()) > 2 * 28)
+    }
+
+    fun testWithTheTextsOfTheScreenshotItNeedsMoreThanTheOldFixedLimit() {
+        // The title bar that squeezed (PgJsonbDemo, two tabs, flows like these): more than 1250 at 7 px a letter.
+        assertTrue(width(state("Create a person with attributes", "Search persons by attributes", "Account of a person")) > 1250)
+    }
+
+    fun testFlowTraceFitsWhereTheMapDoesNotAndGrowsWithThePickersText() {
+        val measure = { t: String -> t.length * 7 }
+        val tabs = listOf("Service Map", "Flow Trace")
+        val trace = DiagramView.traceTitleBarWidth("Search persons  ·  POST /person/search", "Service Diagram", tabs, measure, { it })
+        val map = DiagramView.titleBarWidth(state("Search persons", "Create a person"), "Service Diagram", tabs, measure, { it })
+        // The screenshot: the map's controls went below the title, Flow Trace's fit beside it.
+        assertTrue("$trace < $map", trace < map)
+        val caret = DiagramView.traceTitleBarWidth("Search persons  ·  POST /person/search  ·  ● find(UUID)", "Service Diagram", tabs, measure, { it })
+        assertEquals("  ·  ● find(UUID)".length * 7, caret - trace)
+    }
 }

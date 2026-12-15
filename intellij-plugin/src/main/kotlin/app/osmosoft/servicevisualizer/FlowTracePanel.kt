@@ -52,6 +52,10 @@ import org.jetbrains.concurrency.CancellablePromise
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
+import com.intellij.openapi.actionSystem.toolbarLayout.ToolbarLayoutStrategy
+import com.intellij.openapi.wm.ex.ToolWindowEx
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import javax.swing.Icon
 import javax.swing.JComponent
 import com.intellij.ui.ColorUtil
@@ -68,6 +72,11 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
     private val browser = JBCefBrowser.createBuilder().build().also { Disposer.register(parent, it) }
     private val openQuery = JBCefJSQuery.create(browser as JBCefBrowserBase).also { Disposer.register(parent, it) }
     private val alarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, parent)
+
+    /** Puts the controls in the title bar or in a toolbar of their own, whichever fits (set up in init). */
+    private var place: () -> Unit = {}
+    /** The flow picker's text when [place] last ran: another one may no longer fit, or fit again. */
+    private var placedFor: String? = null
 
     /** Read and written on the EDT. */
     private var entries: List<FlowEntry>? = null
@@ -116,13 +125,33 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         }, browser.cefBrowser)
         browser.loadURL("${server.base}trace.html?ide=1")
 
-        val toolbar = ActionManager.getInstance().createActionToolbar(
-            "ServiceDiagramFlowTrace",
-            DefaultActionGroup(EntryCombo(), GroupByFlowAction(), TraceCaretAction(), RefreshAction()),
-            true,
-        )
+        val controls = listOf<AnAction>(EntryCombo(), GroupByFlowAction(), TraceCaretAction(), RefreshAction())
+        val toolbar = ActionManager.getInstance().createActionToolbar("ServiceDiagramFlowTrace", DefaultActionGroup(controls), true)
         toolbar.targetComponent = this
-        setToolbar(toolbar.component)
+        toolbar.layoutStrategy = ToolbarLayoutStrategy.WRAP_STRATEGY
+        // As on the map: the controls follow the tabs in the title bar while they fit, else they get a toolbar of their own.
+        var inTitle: Boolean? = null
+        place = place@{
+            val shown = toolWindow.contentManager.selectedContent?.component === this
+            // The tab shown sets the title bar's controls; this one sets them again when shown.
+            if (!shown) {
+                inTitle = null
+                return@place
+            }
+            val fm = getFontMetrics(JBUI.Fonts.label())
+            val need = DiagramView.traceTitleBarWidth(pickerText(), toolWindow.stripeTitle,
+                toolWindow.contentManager.contents.mapNotNull { it.displayName }, fm::stringWidth, JBUI::scale)
+            val wide = width >= need
+            if (wide != inTitle) {
+                inTitle = wide
+                (toolWindow as? ToolWindowEx)?.setTabActions(*(if (wide) controls else emptyList()).toTypedArray())
+                setToolbar(if (wide) null else toolbar.component)
+            }
+        }
+        place()
+        addComponentListener(object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent) = place()
+        })
 
         // Fresh code: rebuild the trace shortly after Java or Kotlin code stops changing; other files do not change a trace.
         PsiManager.getInstance(project).addPsiTreeChangeListener(object : PsiTreeChangeAdapter() {
@@ -135,7 +164,10 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         }, parent)
         // A hidden tab is rebuilt when it is shown again.
         toolWindow.contentManager.addContentManagerListener(object : ContentManagerListener {
-            override fun selectionChanged(event: ContentManagerEvent) = whenShown()
+            override fun selectionChanged(event: ContentManagerEvent) {
+                place()
+                whenShown()
+            }
         })
         project.messageBus.connect(parent).subscribe(ToolWindowManagerListener.TOPIC, object : ToolWindowManagerListener {
             override fun stateChanged(manager: ToolWindowManager) = whenShown()
@@ -289,19 +321,29 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
     }
 
     /** The traced entry; the list has every endpoint, listener and timer of the project, typing filters it. */
+    /** The flow picker's text: the flow and its entry, and the caret's method when traced from the caret. */
+    private fun pickerText(): String {
+        val c = current ?: return "Choose a flow to trace…"
+        val f = focus
+        return when {
+            // The same title as the flow picked from the list, and where the caret is in it.
+            f != null && f !== c -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null, "● ${f.label}").joinToString("  ·  ")
+            f != null && reaching.isEmpty() && !tracing -> "${f.label}  ·  not reached from any entry point"
+            // The entry's class is in the trace's ENTRY card; named only when there is no flow name.
+            else -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null).joinToString("  ·  ")
+        }
+    }
+
     private inner class EntryCombo : ComboBoxAction(), DumbAware {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
         override fun update(e: AnActionEvent) {
             val c = current
-            val f = focus
-            e.presentation.text = when {
-                c == null -> "Choose a flow to trace…"
-                // The same title as the flow picked from the list, and where the caret is in it.
-                f != null && f !== c -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null, "● ${f.label}").joinToString("  ·  ")
-                f != null && reaching.isEmpty() && !tracing -> "${f.label}  ·  not reached from any entry point"
-                // The entry's class is in the trace's ENTRY card; named only when there is no flow name.
-                else -> listOfNotNull(currentFlow, c.label, if (currentFlow == null) c.owner else null).joinToString("  ·  ")
+            val text = pickerText()
+            e.presentation.text = text
+            if (text != placedFor) {
+                placedFor = text
+                ApplicationManager.getApplication().invokeLater({ place() }, { project.isDisposed })
             }
             e.presentation.icon = when {
                 tracing -> AnimatedIcon.Default.INSTANCE

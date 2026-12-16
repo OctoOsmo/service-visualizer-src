@@ -62,7 +62,9 @@ contains and how the service-visualizer viewer reads the LikeC4 model.
   "+N flows" menu (`[` / `]` step through all); dead flows go last. Aim for every component to be in at least one flow. A step `a -> b`
   must match an existing relationship in the same direction, otherwise it is not highlighted. Follow the data to where
   it ends: a step into a DAO / repository is followed by its step into the database (`repos -> db 'Written to …'`),
-  otherwise the flow looks like it stops at the DAO layer (lint warns). In general no flow may dead-end inside the
+  otherwise the flow looks like it stops at the DAO layer (lint warns). A step's particles run the way of the call, so a
+  read also needs the answer: `repos -> db 'Read …'` then `repos <- db 'The rows come back.'` (and on up to whoever
+  uses them), otherwise a pure read looks like data flowing into the database. In general no flow may dead-end inside the
   service: every component a flow enters hands the data on (queue, external system, database), or, when it only
   answers (a mapper, a calculation, a cache read), shows the answer going back with a backward step
   `caller <- callee 'The DTO comes back.'` (it highlights the caller -> callee link).

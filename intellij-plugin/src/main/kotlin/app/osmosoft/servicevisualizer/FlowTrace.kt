@@ -64,8 +64,17 @@ data class Trace(
     )
 }
 
-/** A place a flow can start: an endpoint, a listener, a timer; a handler lambda (`command("start") { … }`) or any method. */
-data class FlowEntry(val label: String, val kind: String, val owner: String, val pointer: SmartPsiElementPointer<out PsiElement>)
+/**
+ * A place a flow can start: an endpoint, a listener, a timer; a handler lambda (`command("start") { … }`) or any method.
+ * [files]: where the code it runs is, when that is not [pointer]'s file (a listener wired up in a configuration class).
+ */
+data class FlowEntry(
+    val label: String,
+    val kind: String,
+    val owner: String,
+    val pointer: SmartPsiElementPointer<out PsiElement>,
+    val files: List<VirtualFile> = emptyList(),
+)
 
 /** Traces flows through the code of some languages (Java and Kotlin). Runs in a read action, in smart mode. */
 interface FlowTracer {

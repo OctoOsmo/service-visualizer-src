@@ -22,7 +22,7 @@ internal object BusinessFlows {
         val snap = diagrams.snapshot ?: return emptyList()
         val dirs = ModelDirs.find(project)
         val indexes = HashMap<VirtualFile, SourceIndex>()
-        val files = entries.associateWith { it.pointer.virtualFile }
+        val files = entries.associateWith { e -> e.files.ifEmpty { listOfNotNull(e.pointer.virtualFile) } }
         return snap.models.flatMap { (service, json) ->
             val md = diagrams.knownRepo(service)?.let { repo -> dirs.firstOrNull { it.repo == repo } } ?: return@flatMap emptyList()
             val root = md.dir.parent?.parent ?: return@flatMap emptyList()
@@ -36,7 +36,7 @@ internal object BusinessFlows {
                 val order = f.array("path").flatMap { hop -> (hop as? com.google.gson.JsonArray)?.map { it.asString }.orEmpty() }.distinct()
                 val starts = order.filter { it in sources }.take(START_ELEMENTS)
                 val candidates = starts.asSequence()
-                    .map { id -> entries.filter { e -> files[e]?.let { index.covers(sources.getValue(id), it) } == true } }
+                    .map { id -> entries.filter { e -> files[e].orEmpty().any { index.covers(sources.getValue(id), it) } } }
                     .firstOrNull { it.isNotEmpty() }.orEmpty()
                 val text = text(f)
                 val picked = pick(candidates, text).ifEmpty { start(project, starts.map { id -> codeFiles(index, sources.getValue(id)) }, text) }

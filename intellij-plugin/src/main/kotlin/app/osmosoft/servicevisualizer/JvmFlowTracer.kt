@@ -22,6 +22,13 @@ import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiReferenceExpression
 import com.intellij.psi.PsiReturnStatement
 import com.intellij.psi.PsiTypes
+import com.intellij.psi.PsiVariable
+import com.intellij.psi.search.searches.ReferencesSearch
+import org.jetbrains.uast.UQualifiedReferenceExpression
+import org.jetbrains.uast.USimpleNameReferenceExpression
+import org.jetbrains.uast.UVariable
+import org.jetbrains.uast.UastCallKind
+import org.jetbrains.uast.tryResolve
 import com.intellij.psi.SmartPointerManager
 import com.intellij.psi.impl.light.LightElement
 import com.intellij.psi.search.GlobalSearchScope
@@ -62,11 +69,14 @@ class JvmFlowTracer : FlowTracer {
         val pointers = SmartPointerManager.getInstance(project)
         return Jvm.classes(Jvm.sourceFiles(project)).flatMap { cls ->
             val endpoints = Jvm.endpoints(cls)
+            // A listener class made in a configuration, once per queue: an entry per queue, not one for the class.
+            val wired = if (listener(cls.javaPsi)) wiredAt(project, cls.javaPsi) else emptyList()
             cls.methods.mapNotNull { m ->
                 ProgressManager.checkCanceled()
                 val src = m.sourcePsi ?: return@mapNotNull null
+                if (wired.isNotEmpty() && m.name == "onMessage") return@mapNotNull null
                 entryOf(m, endpoints)?.let { (label, kind) -> FlowEntry(label, kind, cls.javaPsi.name.orEmpty(), pointers.createSmartPsiElementPointer(src)) }
-            }
+            } + wired.mapNotNull { wiringEntry(it) }
         }
     }
 
@@ -77,6 +87,7 @@ class JvmFlowTracer : FlowTracer {
             when (val u = p.toUElement()) {
                 is UMethod -> break
                 is ULambdaExpression -> handler(u)?.let { return it }
+                is UCallExpression -> wiringEntry(u)?.let { return it }
                 else -> {}
             }
             p = p.parent
@@ -92,6 +103,10 @@ class JvmFlowTracer : FlowTracer {
 
     override fun trace(project: Project, entry: PsiElement, focus: PsiElement?): Trace? {
         val at = focus?.toUElementOfType<UMethod>()?.javaPsi?.let { key(it) }
+        (entry.toUElement() as? UCallExpression)?.let { call ->
+            val on = constructs(call)?.let { onMessage(it) } ?: return@let
+            return Builder(project, on, wiringEntry(call)?.label ?: on.name, at, bindings(call)).run(on.uastBody)
+        }
         (entry.toUElement() as? ULambdaExpression)?.let { lambda ->
             val m = lambda.getParentOfType(UMethod::class.java) ?: return null
             if (m.javaPsi.containingClass == null) return null
@@ -124,10 +139,18 @@ class JvmFlowTracer : FlowTracer {
                 while (p != null && p !is PsiFile && entry == null && caller == null) {
                     when (val u = p.toUElement()) {
                         is ULambdaExpression -> entry = handler(u)
+                        is UCallExpression -> entry = wiringEntry(u)
                         is UMethod -> caller = u
                         else -> {}
                     }
                     p = p.parent
+                }
+                // The onMessage of a listener made once per queue: the queues whose handler is the class the path came from.
+                val wired = caller?.takeIf { entry == null && it.name == "onMessage" }?.javaPsi?.containingClass
+                    ?.takeIf { listener(it) }?.let { wiredAt(project, it) }.orEmpty()
+                if (wired.isNotEmpty()) {
+                    wired.filter { handles(it, m) }.mapNotNull { wiringEntry(it) }.forEach { w -> w.pointer.element?.let { found.putIfAbsent(it, w) } }
+                    continue
                 }
                 if (entry == null && caller != null) entry = entryFor(caller)
                 when {
@@ -194,6 +217,105 @@ class JvmFlowTracer : FlowTracer {
         return FlowEntry(label, "handler", owner, SmartPointerManager.getInstance(src.project).createSmartPsiElementPointer(src))
     }
 
+    /** A JMS listener class of the project with an `onMessage` of its own. */
+    private fun listener(cls: PsiClass) = MESSAGE_LISTENERS.any { InheritanceUtil.isInheritor(cls, it) } && onMessage(cls) != null
+
+    private fun onMessage(cls: PsiClass): UMethod? =
+        cls.findMethodsByName("onMessage", false).firstNotNullOfOrNull { m -> m.toUElementOfType<UMethod>()?.takeIf { it.uastBody != null } }
+
+    /**
+     * The listener class of the project [call] makes outside that class, `new JsonMessageListener<>(queue, X.class, mapper,
+     * handler)` in a configuration: one class, made once per queue with what to do with its messages.
+     */
+    private fun constructs(call: UCallExpression): PsiClass? {
+        if (call.kind != UastCallKind.CONSTRUCTOR_CALL) return null
+        val cls = call.classReference?.resolve() as? PsiClass ?: call.resolve()?.containingClass ?: return null
+        val src = call.sourcePsi ?: return null
+        if (!inProject(src.project, cls) || !inProject(src.project, src) || !listener(cls)) return null
+        if (call.getParentOfType(UClass::class.java)?.javaPsi?.qualifiedName == cls.qualifiedName) return null
+        return cls
+    }
+
+    /** Where the project makes [cls] (see [constructs]). */
+    private fun wiredAt(project: Project, cls: PsiClass): List<UCallExpression> =
+        ReferencesSearch.search(cls, GlobalSearchScope.projectScope(project)).findAll().mapNotNull { ref ->
+            generateSequence(ref.element) { it.parent }.take(4).firstNotNullOfOrNull { (it.toUElement() as? UCallExpression)?.takeIf { c -> constructs(c) == cls } }
+        }.distinctBy { it.sourcePsi }
+            // In the order of the code: the search finds them in any order.
+            .sortedWith(compareBy({ it.sourcePsi?.containingFile?.virtualFile?.path }, { it.sourcePsi?.textOffset }))
+
+    /** The listener made at [call] as an entry: "JMS" and its queue, the handler's code as where it runs. */
+    private fun wiringEntry(call: UCallExpression): FlowEntry? {
+        val cls = constructs(call) ?: return null
+        val src = call.sourcePsi ?: return null
+        val queue = call.valueArguments.firstOrNull { it.getExpressionType()?.canonicalText == "java.lang.String" }?.let { destination(it) }
+            ?: call.getParentOfType(UMethod::class.java)?.name ?: cls.name
+        val files = bindings(call).values.flatMap { handlerFiles(it) }.distinct()
+        return FlowEntry("JMS $queue", "jms", cls.name.orEmpty(), SmartPointerManager.getInstance(src.project).createSmartPsiElementPointer(src), files)
+    }
+
+    /** A queue's name: the constant, or the property it is read from (`properties.ordersQueue()` → ordersQueue). */
+    private fun destination(e: UExpression): String? {
+        (e.evaluate() as? String)?.let { return it }
+        val init = ((e.tryResolve() as? PsiVariable)?.toUElement() as? UVariable)?.uastInitializer
+        return init?.let { (it.evaluate() as? String) ?: callName(it) } ?: callName(e)
+    }
+
+    private fun callName(e: UExpression): String? = when (e) {
+        is UQualifiedReferenceExpression -> callName(e.selector)
+        is UCallExpression -> e.methodName?.let { n -> if (n.length > 3 && n.startsWith("get") && n[3].isUpperCase()) n.substring(3).replaceFirstChar { it.lowercase() } else n }
+        is USimpleNameReferenceExpression -> e.identifier
+        else -> null
+    }
+
+    /**
+     * What [call] gives the listener to do with the messages, by the interface the listener calls it through: a lambda, a
+     * method reference or an object of a class of the project.
+     */
+    private fun bindings(call: UCallExpression): Map<String, UExpression> {
+        val params = call.resolve()?.parameterList?.parameters ?: return emptyMap()
+        val project = call.sourcePsi?.project ?: return emptyMap()
+        val found = HashMap<String, UExpression>()
+        call.valueArguments.forEachIndexed { i, arg ->
+            val type = (params.getOrNull(i)?.type as? PsiClassType)?.resolve()?.takeIf { it.isInterface } ?: return@forEachIndexed
+            val given = arg is ULambdaExpression || arg is UCallableReferenceExpression ||
+                (arg.getExpressionType() as? PsiClassType)?.resolve()?.let { !it.isInterface && inProject(project, it) } == true
+            if (given) type.qualifiedName?.let { found[it] = arg }
+        }
+        return found
+    }
+
+    /** The files of the project's code a handler given to a listener runs. */
+    private fun handlerFiles(arg: UExpression): List<VirtualFile> {
+        val project = arg.sourcePsi?.project ?: return emptyList()
+        val targets = when (arg) {
+            is ULambdaExpression -> {
+                val calls = ArrayList<PsiElement>()
+                arg.body.accept(object : AbstractUastVisitor() {
+                    override fun visitCallExpression(node: UCallExpression): Boolean {
+                        node.resolve()?.let { calls += it }
+                        return false
+                    }
+                })
+                calls
+            }
+            is UCallableReferenceExpression -> listOfNotNull(arg.resolve())
+            else -> listOfNotNull((arg.getExpressionType() as? PsiClassType)?.resolve())
+        }
+        return targets.filter { inProject(project, it) }.mapNotNull { Jvm.source(it)?.containingFile?.virtualFile }
+    }
+
+    /** Whether the listener made at [call] can run [m]: unless [m] is a handler of the listener's, only when it is that one. */
+    private fun handles(call: UCallExpression, m: PsiMethod): Boolean {
+        val cls = m.containingClass ?: return true
+        val mine = bindings(call).filterKeys { InheritanceUtil.isInheritor(cls, it) }
+        if (mine.isEmpty()) return true
+        return mine.values.any { arg ->
+            arg !is ULambdaExpression && arg !is UCallableReferenceExpression &&
+                (arg.getExpressionType() as? PsiClassType)?.resolve()?.let { InheritanceUtil.isInheritorOrSelf(it, cls, true) } == true
+        }
+    }
+
     /** What makes [m] a place a flow starts, as a label and a kind (http, jms, timer). */
     private fun entryOf(m: UMethod, endpoints: List<Pair<UMethod, Endpoint>>): Pair<String, String>? {
         endpoints.filter { it.first.sourcePsi == m.sourcePsi }.takeIf { it.isNotEmpty() }?.let { es ->
@@ -209,7 +331,11 @@ class JvmFlowTracer : FlowTracer {
     }
 
     /** [focus]: the method (by [key]) to mark where it is in the flow. */
-    private class Builder(val project: Project, val root: UMethod, val entryLabel: String, val focus: PsiElement? = null) {
+    /** [bindings]: the handlers a listener was made with, by the interface it calls them through (see [bindings]). */
+    private class Builder(
+        val project: Project, val root: UMethod, val entryLabel: String, val focus: PsiElement? = null,
+        val bindings: Map<String, UExpression> = emptyMap(),
+    ) {
         val nodes = LinkedHashMap<String, NodeAcc>()
         val steps = ArrayList<Trace.Step>()
         /**
@@ -275,11 +401,22 @@ class JvmFlowTracer : FlowTracer {
                 truncated = true
                 return
             }
-            if (exit(target, qualifier, site, caller, owner, depth, firstArg)) return
+            var receiver = qualifier
+            target.containingClass?.qualifiedName?.let { bindings[it] }?.let { arg ->
+                when (arg) {
+                    is ULambdaExpression -> return handlerLambda(arg, target, site, caller, owner, depth)
+                    is UCallableReferenceExpression -> (arg.resolve() as? PsiMethod)?.let { t ->
+                        return call(t, (arg.qualifierType as? PsiClassType)?.resolve(), site, caller, owner, depth, null)
+                    }
+                    // An object of the project's: its own implementation only.
+                    else -> (arg.getExpressionType() as? PsiClassType)?.resolve()?.let { receiver = it }
+                }
+            }
+            if (exit(target, receiver, site, caller, owner, depth, firstArg)) return
             if (!inProject(project, target) || trivial(target)) return
             // The method itself when it has a body, and what overrides it in the project (narrowed to the receiver's class).
             val others = if (!hasBody(target) || overridable(target)) {
-                overrides.getOrPut(key(target) to qualifier) { implementations(target, qualifier) }
+                overrides.getOrPut(key(target) to receiver) { implementations(target, receiver) }
             } else emptyList()
             val impls = (if (hasBody(target)) listOf(target) else emptyList()) + others
             val firstStep = steps.size + 1
@@ -315,6 +452,24 @@ class JvmFlowTracer : FlowTracer {
                 truncated = true
                 val i = steps.indexOfLast { it.n >= firstStep && it.depth == depth + 1 }
                 if (i >= 0) steps[i] = steps[i].let { it.copy(note = listOfNotNull(it.note, "+$skipped more implementations not shown").joinToString(" · ")) }
+            }
+        }
+
+        /** A call of the handler the listener was made with, a lambda: a step to the class it is written in, then its body. */
+        fun handlerLambda(lambda: ULambdaExpression, target: PsiMethod, site: UElement, caller: UMethod, owner: String, depth: Int) {
+            val m = lambda.getParentOfType(UMethod::class.java) ?: return
+            val cls = m.javaPsi.containingClass ?: return
+            val k = lambda.sourcePsi ?: return
+            val to = classNode(cls)
+            val seen = followed[k]
+            val n = step(owner, to.id, "${target.name}()", "call", depth + 1, site, caller, seen?.takeIf { it > 0 }, target)
+            to.method(m.javaPsi, n)
+            mark(to, m.javaPsi, n)
+            if (seen == null && k !in stack) {
+                followed[k] = n
+                stack += k
+                walk(m, to.id, depth + 1, lambda.body)
+                stack -= k
             }
         }
 

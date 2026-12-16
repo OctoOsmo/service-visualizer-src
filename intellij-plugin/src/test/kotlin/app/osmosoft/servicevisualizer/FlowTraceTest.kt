@@ -183,16 +183,19 @@ class FlowTraceTest : BasePlatformTestCase() {
     fun testTraceFromCaretReadsTheCodeAsTyped() {
         val file = myFixture.findFileInTempDir("src/main/java/demo/order/Order.java")
         val document = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getDocument(file)!!
-        // A method typed a moment ago: in the document, not yet in the code the IDE has read (not committed).
+        // A method typed a moment ago: in the document, usually not yet in the code the IDE has read (not committed; the
+        // IDE may commit it on its own first, so that is not asserted).
         com.intellij.openapi.command.WriteCommandAction.runWriteCommandAction(project) {
             document.insertString(document.text.lastIndexOf('}'), "    public void freshlyTyped() { }\n")
         }
-        assertTrue(com.intellij.psi.PsiDocumentManager.getInstance(project).isUncommited(document))
         var found: FlowEntry? = null
         val promise = FlowTracePanel.traceAt(project, document, document.text.indexOf("freshlyTyped") + 3) { found = it }
-        com.intellij.testFramework.PlatformTestUtil.waitForPromise(promise)
-        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
-        assertEquals("freshlyTyped", found?.label?.substringAfter('.')?.substringBefore('('))
+        val entry = com.intellij.testFramework.PlatformTestUtil.waitForPromise(promise)
+        assertEquals("freshlyTyped", entry?.label?.substringAfter('.')?.substringBefore('('))
+        // The UI part (then) may run a moment after the promise is done.
+        val until = System.currentTimeMillis() + 10_000
+        while (found == null && System.currentTimeMillis() < until) com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        assertSame(entry, found)
     }
 
     fun testPicksTheEntryABusinessFlowNames() {

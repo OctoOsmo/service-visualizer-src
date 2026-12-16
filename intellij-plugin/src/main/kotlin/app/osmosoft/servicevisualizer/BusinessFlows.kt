@@ -13,8 +13,14 @@ import com.intellij.openapi.vfs.VirtualFile
  * says (`/api/orders`, the queue, the method).
  */
 internal object BusinessFlows {
-    /** A flow of [service]'s diagram; [entries] is empty when none of the code's entries matched. */
-    data class Flow(val service: String, val label: String, val dead: Boolean, val color: String?, val entries: List<FlowEntry>)
+    /**
+     * A flow of [service]'s diagram ([id] in the model); [entries] is empty when none of the code's entries matched. [dir]:
+     * the folder of the diagram's files.
+     */
+    data class Flow(
+        val service: String, val label: String, val dead: Boolean, val color: String?, val entries: List<FlowEntry>,
+        val id: String = label, val dir: VirtualFile? = null,
+    )
 
     /** Needs a read action. */
     fun match(project: Project, entries: List<FlowEntry>): List<Flow> {
@@ -40,7 +46,7 @@ internal object BusinessFlows {
                     .firstOrNull { it.isNotEmpty() }.orEmpty()
                 val text = text(f)
                 val picked = pick(candidates, text).ifEmpty { start(project, starts.map { id -> codeFiles(index, sources.getValue(id)) }, text) }
-                Flow(service, f.str("label").ifEmpty { f.str("id") }, f.get("dead")?.asBoolean == true, f.str("color").ifEmpty { null }, picked)
+                Flow(service, f.str("label").ifEmpty { f.str("id") }, f.get("dead")?.asBoolean == true, f.str("color").ifEmpty { null }, picked, f.str("id"), md.dir)
             }
                 // The order of the map's flow list: A–Z, unused flows last.
                 .sortedWith(compareBy<Flow> { it.dead }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.label })

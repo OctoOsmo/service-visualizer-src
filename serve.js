@@ -74,14 +74,19 @@ async function listDiagrams() {
 const send = (res, status, body, type = types['.json']) =>
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-cache' }).end(typeof body === 'string' ? body : JSON.stringify(body));
 
-// models/<service>.json that does not exist on disk is built from the LikeC4 sources of the folder that has the service.
+// models/<service>.json that does not exist on disk is built from the LikeC4 sources of the folder that has the service;
+// models/<service>.traces.json is the plugin's file next to them.
 async function serveC4(name, res) {
   try {
-    const { toViewerModel } = await c4;
+    const { toViewerModel, withTraces } = await c4;
     if (name === 'index') return send(res, 200, (await listDiagrams()).map(({ dir, ...d }) => d));
-    const found = (await listDiagrams()).find(d => d.name === name);
-    const model = toViewerModel(await workspaceOf(found ? found.dir : roots.models), name);
-    send(res, 200, model);
+    const traces = /^(.+)\.traces$/.exec(name);
+    const found = (await listDiagrams()).find(d => d.name === (traces ? traces[1] : name));
+    const dir = found ? found.dir : roots.models;
+    const tracesFile = path.join(dir, `${traces ? traces[1] : name}.traces.json`);
+    const saved = fs.existsSync(tracesFile) ? fs.readFileSync(tracesFile, 'utf8') : null;
+    if (traces) return saved ? send(res, 200, saved) : send(res, 404, 'no saved traces', 'text/plain; charset=utf-8');
+    send(res, 200, withTraces(toViewerModel(await workspaceOf(dir), name), saved));
   } catch (err) {
     console.error(err.message);
     send(res, 422, err.message, 'text/plain; charset=utf-8');

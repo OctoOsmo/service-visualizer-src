@@ -120,6 +120,8 @@ button:hover { background: #17233d; border-color: #33466b; }
 .panel.open { transform: none; opacity: 1; pointer-events: auto; }
 .panel-close { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; padding: 0; justify-content: center; }
 .panel .kind { font-size: 11px; font-weight: 700; letter-spacing: 1.3px; }
+.panel .trace-link { color: var(--flow, #60a5fa); text-decoration: none; font-weight: 600; }
+.panel .trace-link:hover { text-decoration: underline; }
 .panel h2 { font-size: 20px; margin: 4px 30px 4px 0; line-height: 1.25; }
 .panel h3 { font-size: 11px; letter-spacing: 1.3px; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
 .panel p { font-size: 14px; line-height: 1.5; color: #cbd5e1; }

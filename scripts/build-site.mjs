@@ -2,12 +2,13 @@
 // every diagram as JSON in models/.
 //   node scripts/build-site.mjs <outDir> [--cache <cacheDir>] [<repoDir>...]
 // Diagrams come from the cache of collect-diagrams.mjs, then <repoDir>/docs/architecture of each repo given, then
-// models/ (first match of a service name wins).
+// models/ (first match of a service name wins). A diagram's <service>.traces.json (saved by the plugin's Flow Trace) goes
+// with it: the model lists its flows in `traced`, and trace.html?model=<service>&flow=<id> shows them.
 // The viewer must already be built into reactflow-spike/dist (npm run build-site does both).
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { loadWorkspace, listServices, toViewerModel } from '../lib/c4-model.mjs';
+import { loadWorkspace, listServices, toViewerModel, withTraces } from '../lib/c4-model.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -60,6 +61,8 @@ if (manifest && fs.existsSync(manifest)) {
     for (const svc of p.services) {
       if (index.some(d => d.name === svc.name)) continue;
       fs.copyFileSync(path.join(cacheDir, 'json', p.path, `${svc.name}.json`), path.join(out, 'models', `${svc.name}.json`));
+      const traces = path.join(cacheDir, 'json', p.path, `${svc.name}.traces.json`);
+      if (fs.existsSync(traces)) fs.copyFileSync(traces, path.join(out, 'models', `${svc.name}.traces.json`));
       index.push({ name: svc.name, summary: svc.summary, repo: p.repo });
     }
   }
@@ -69,7 +72,10 @@ for (const { repo, dir } of sources) {
     const model = await loadWorkspace(dir);
     for (const svc of listServices(model)) {
       if (index.some(d => d.name === svc.name)) continue;
-      fs.writeFileSync(path.join(out, 'models', `${svc.name}.json`), JSON.stringify(toViewerModel(model, svc.name)));
+      const traces = path.join(dir, `${svc.name}.traces.json`);
+      const viewer = withTraces(toViewerModel(model, svc.name), fs.existsSync(traces) ? fs.readFileSync(traces, 'utf8') : null);
+      fs.writeFileSync(path.join(out, 'models', `${svc.name}.json`), JSON.stringify(viewer));
+      if (viewer.traced) fs.copyFileSync(traces, path.join(out, 'models', `${svc.name}.traces.json`));
       index.push({ name: svc.name, summary: svc.summary || '', repo });
       console.log(`${svc.name} (${repo})`);
     }

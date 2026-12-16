@@ -371,6 +371,15 @@ export default function App() {
     }
   }, [rf, currentLevel, flyTo, fitK, flyToLevel]);
 
+  // ?flow=<id> (the way back from a flow's trace): the map opens with that flow picked.
+  const flowFromUrl = useRef(IDE ? null : params.get('flow'));
+  useEffect(() => {
+    const id = flowFromUrl.current;
+    if (!geo || !id) return;
+    flowFromUrl.current = null;
+    if (model.flows.some(f => f.id === id)) requestAnimationFrame(() => setFlow(id));
+  }, [geo]);
+
   useEffect(() => {
     const onKey = e => {
       if (!st.current.geo || e.target.closest?.('input, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -812,6 +821,10 @@ function Panel({ geo, model, panel, flow, onClose, goto, onFlow }) {
           <h2>{f.label}</h2>
           {f.dead && <DeadNote what="flow" />}
           {f.description && <p>{f.description}</p>}
+          {/* On the site: the flow class by class, as the plugin traced it from the code (in the IDE: its Flow Trace tab). */}
+          {!IDE && model.traced?.includes(f.id) && (
+            <p><a className="trace-link" href={`trace.html?model=${encodeURIComponent(modelName)}&flow=${encodeURIComponent(f.id)}`}>Trace by classes →</a></p>
+          )}
           <ol className="steps" style={{ '--c': f.color }}>
             {(f.steps || []).map((x, i) => (
               <li key={i}>

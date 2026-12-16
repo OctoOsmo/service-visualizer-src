@@ -1,6 +1,6 @@
 // The Flow Trace tab of the IntelliJ plugin: one flow through the code, class by class. The plugin pushes the trace with
 // window.svTrace(trace) whenever the code changes; window.svIdeOpen({file, offset}) opens code in the IDE.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Background, BaseEdge, Handle, Position, ReactFlow, useReactFlow } from '@xyflow/react';
 import { KIND, TYPE } from '../theme.js';
 import { CARD, TAGS, layout, stepsText } from './layout.js';
@@ -319,6 +319,8 @@ export default function Trace() {
     return { nodes, edges, entry };
   }, [lay, sel]);
 
+  const pub = window.__svPublished;
+  if (t?.error && t.published) return <div className="empty"><b>No trace to show</b><p>{t.error}</p><p><a href="./">← Service map</a></p></div>;
   if (t?.error) return <div className="empty"><b>Could not trace this flow</b><p>{t.error}</p><p>Press Rebuild to try again; the IDE log has the details.</p></div>;
   if (t?.gone) return <div className="empty">The traced method is gone. Choose a flow above, or put the caret in a method and press Trace from Caret.</div>;
   if (!t) return (
@@ -332,6 +334,17 @@ export default function Trace() {
   );
   return (
     <div className="trace">
+      {pub && (
+        <div className="demo-note">
+          <a className="back" href={`./?model=${encodeURIComponent(pub.service)}&flow=${encodeURIComponent(pub.flow)}`}>← {pub.label}</a>
+          <span><b>Traced from the code</b>{pub.generated ? ` on ${pub.generated}` : ''} by the Service Visualizer plugin, class by class.
+            {pub.entries.length > 1 && <> Starts at {pub.entries.map((e, i) => (
+              <Fragment key={i}>{i > 0 && ', '}{i === pub.entry ? <b>{e}</b> : <a href={`?model=${encodeURIComponent(pub.service)}&flow=${encodeURIComponent(pub.flow)}&entry=${i}`}>{e}</a>}</Fragment>
+            ))}.</>}
+          </span>
+          <a className="get" href="https://plugins.jetbrains.com/plugin/36843" target="_blank" rel="noopener">Get the plugin</a>
+        </div>
+      )}
       {DEMO && (
         <div className="demo-note">
           <a className="back" href="./">← Service map</a>

@@ -96,6 +96,30 @@ class WiredListenerFlowTraceTest : BasePlatformTestCase() {
         }
     }
 
+    fun testTheDiagramsFlowsAreSavedForTheSiteWithoutWhereTheCodeIs() {
+        val dir = myFixture.tempDirFixture.findOrCreateDir("docs/architecture")
+        val files = ReadAction.compute<List<PublishedTraces.File>, RuntimeException> {
+            val entries = JvmFlowTracer().entries(project).filter { it.kind == "jms" }
+            fun flow(id: String, label: String, vararg e: FlowEntry) = BusinessFlows.Flow("svc", label, false, null, e.toList(), id, dir)
+            PublishedTraces.build(
+                project,
+                listOf(flow("create", "Create an assignment", entries.first { it.label == "JMS createQueue" }), flow("gone", "Gone")),
+                java.time.LocalDate.of(2026, 12, 16),
+            )
+        }
+        val file = files.single()
+        assertEquals("svc.traces.json", file.name)
+        assertEquals(listOf("Create an assignment") to listOf("Gone"), file.traced to file.missing)
+        val json = com.google.gson.JsonParser.parseString(file.text).asJsonObject
+        assertEquals("2026-12-16", json["generated"].asString)
+        assertEquals(setOf("create"), json["flows"].asJsonObject.keySet())
+        val trace = json["flows"].asJsonObject["create"].asJsonObject["traces"].asJsonArray.single().asJsonObject
+        val name = trace["nodes"].asJsonArray.associate { it.asJsonObject.let { n -> n["id"].asString to n["label"].asString } }
+        val steps = trace["steps"].asJsonArray.map { it.asJsonObject }.map { "${name[it["from"].asString]} -> ${name[it["to"].asString]}" }
+        assertEquals(listOf("JsonListener -> CreateHandler", "CreateHandler -> Assignments"), steps)
+        listOf("\"file\"", "\"offset\"", "\"focus\"").forEach { assertFalse(it, file.text.contains(it)) }
+    }
+
     private fun lib(path: String, text: String) = myFixture.addFileToProject("src/main/java/$path", text)
 
     private fun src(path: String, text: String) = myFixture.addFileToProject("src/main/java/$path", text.trimIndent())

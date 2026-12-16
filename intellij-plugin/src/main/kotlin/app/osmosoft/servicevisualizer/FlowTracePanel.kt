@@ -53,6 +53,10 @@ import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.handler.CefLoadHandlerAdapter
 import com.intellij.openapi.actionSystem.toolbarLayout.ToolbarLayoutStrategy
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.wm.ex.ToolWindowEx
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
@@ -125,7 +129,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         }, browser.cefBrowser)
         browser.loadURL("${server.base}trace.html?ide=1")
 
-        val controls = listOf<AnAction>(EntryCombo(), GroupByFlowAction(), TraceCaretAction(), RefreshAction())
+        val controls = listOf<AnAction>(EntryCombo(), GroupByFlowAction(), TraceCaretAction(), RefreshAction(), SaveTracesAction())
         val toolbar = ActionManager.getInstance().createActionToolbar("ServiceDiagramFlowTrace", DefaultActionGroup(controls), true)
         toolbar.targetComponent = this
         toolbar.layoutStrategy = ToolbarLayoutStrategy.WRAP_STRATEGY
@@ -482,6 +486,52 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         override fun actionPerformed(e: AnActionEvent) {
             trace()
             loadEntries()
+        }
+    }
+
+    /**
+     * Saves the traces of every business flow of the diagrams next to them (`<service>.traces.json`), for the site; made
+     * by hand before a merge request, with the diagram.
+     */
+    private inner class SaveTracesAction : DumbAwareAction(
+        "Save Flow Traces for the Site", "Trace every flow of the diagram and save the traces next to it (<service>.traces.json), to commit with the diagram",
+        AllIcons.Actions.MenuSaveall,
+    ) {
+        private var saving = false
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = flows.isNotEmpty() && !saving
+            if (flows.isEmpty()) e.presentation.description = "The diagram of this project has no flows yet"
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            saving = true
+            ReadAction.nonBlocking<List<PublishedTraces.File>> {
+                guarded {
+                    val all = FlowTracer.EP.extensionList.flatMap { it.entries(project) }
+                    PublishedTraces.build(project, BusinessFlows.match(project, all))
+                }.getOrDefault(emptyList())
+            }
+                .inSmartMode(project)
+                .expireWith(parent)
+                .finishOnUiThread(ModalityState.defaultModalityState()) { files ->
+                    saving = false
+                    val written = files.filter { it.traced.isNotEmpty() }
+                    WriteCommandAction.runWriteCommandAction(project, "Save Flow Traces", null, {
+                        for (f in written) {
+                            val file = f.dir.findChild(f.name) ?: f.dir.createChildData(this, f.name)
+                            VfsUtil.saveText(file, f.text)
+                        }
+                    })
+                    val text = if (written.isEmpty()) "No flow of the diagram was found in the code." else written.joinToString("<br>") { f ->
+                        "${f.name}: ${f.traced.size} flows" + if (f.missing.isEmpty()) "" else "; not found in the code: ${f.missing.joinToString(", ")}"
+                    }
+                    NotificationGroupManager.getInstance().getNotificationGroup("Service Visualizer")
+                        .createNotification("Flow traces saved", text, if (written.isEmpty()) NotificationType.WARNING else NotificationType.INFORMATION)
+                        .notify(project)
+                }
+                .submit(AppExecutorUtil.getAppExecutorService())
         }
     }
 

@@ -4,7 +4,7 @@ import { F, buildGeometry } from './geometry.js';
 import { BoxNode, ComponentNode, ExternalNode, GroupCoverNode, GroupNode, OverlayNode } from './nodes.jsx';
 import { GeoEdge, flowDirs } from './edges.jsx';
 import { ServicePicker } from './picker.jsx';
-import { wheelGestures } from './wheel.js';
+import { mapGestures } from './wheel.js';
 import { FLOW_SORTS, FlowBar, sortFlows, stepFlow } from './flows.jsx';
 import { BG, DEAD, KIND, TYPE, applyZoom, clamp, smooth } from './theme.js';
 
@@ -29,6 +29,11 @@ function ViewSync({ onView }) {
   useLayoutEffect(() => onView(t[0], t[1], t[2]), [t, onView]);
   return null;
 }
+
+const traceHref = (model, name, flow) => {
+  const id = model?.traced?.includes(flow) ? flow : model?.traced?.[0];
+  return id ? `trace.html?model=${encodeURIComponent(name)}&flow=${encodeURIComponent(id)}` : 'trace.html?demo=1';
+};
 
 export default function App() {
   const rf = useReactFlow();
@@ -240,100 +245,18 @@ export default function App() {
     return () => removeEventListener('resize', onResize);
   }, [rf, kLimits, onInit]);
 
-  // Wheel zooms by default (macOS mouse wheels report accelerated, arbitrary pixel deltas). A gesture switches to panning
-  // once it shows trackpad traits: any horizontal component or fractional deltas. Pinch arrives as ctrl+wheel or Safari gestures.
+  // Wheel zooms by default (macOS mouse wheels report accelerated, arbitrary pixel deltas); a trackpad pans and pinches:
+  // wheel.js. Overlays (.glass) keep the wheel.
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !geo) return;
-    // gestureView: the viewport when the wheel gesture began, restored if a gesture taken for a mouse turns out a trackpad.
-    const gesture = wheelGestures();
-    let gk = 1, gestureView = null;
-    // A mouse wheel moves in coarse notches; glide towards the target zoom instead of jumping.
-    const glide = { k: 0, sx: 0, sy: 0, raf: 0 };
-    const glideStep = () => {
-      const cur = rf.getViewport().zoom, d = Math.log(glide.k / cur);
-      if (Math.abs(d) < 0.002) {
-        zoomAt(glide.sx, glide.sy, glide.k / cur);
-        glide.raf = 0;
-        return;
-      }
-      zoomAt(glide.sx, glide.sy, Math.exp(d * 0.22));
-      glide.raf = requestAnimationFrame(glideStep);
-    };
-    const glideBy = (sx, sy, f) => {
-      const { min, max } = kLimits();
-      glide.k = clamp((glide.raf ? glide.k : rf.getViewport().zoom) * f, min, max);
-      Object.assign(glide, { sx, sy });
-      if (!glide.raf) glide.raf = requestAnimationFrame(glideStep);
-    };
-    const stopGlide = () => {
-      cancelAnimationFrame(glide.raf);
-      glide.raf = 0;
-    };
-    // Zoom, pan or pinch: wheel.js. `touch`: set when the IDE sends the wheel.
-    const wheel = (e, touch) => {
-      stop();
-      const { timeStamp, deltaMode, deltaX, deltaY, ctrlKey, metaKey, shiftKey } = e;
-      const { action, fresh, undo } = gesture({ timeStamp, deltaMode, deltaX, deltaY, ctrlKey, metaKey, shiftKey, touch });
-      if (fresh) gestureView = rf.getViewport();
-      if (undo && gestureView) {
-        stopGlide();
-        setView(gestureView.x, gestureView.y, gestureView.zoom);
-      }
-      const unit = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? innerHeight : 1;
-      const v = rf.getViewport();
-      if (action === 'pinch') {
-        stopGlide();
-        zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * unit, -60, 60) * 0.01));
-      } else if (action === 'pan') {
-        stopGlide();
-        setView(v.x - e.deltaX * unit, v.y - e.deltaY * unit, v.zoom);
-      } else glideBy(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY * unit, -120, 120) * 0.003));
-    };
-    const onWheel = e => {
-      if (e.target.closest('.glass')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      wheel(e);
-    };
-    // The IDE sends the wheel itself: its off-screen browser rounds trackpad deltas to coarse whole steps.
-    wheelRef.current = c => {
-      const target = document.elementFromPoint(c.x, c.y);
-      if (target?.closest('.glass')) {
-        for (let n = target; n && n !== document.body; n = n.parentElement) {
-          const o = getComputedStyle(n).overflowY;
-          if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight) return n.scrollBy(c.dx, c.dy);
-        }
-        return;
-      }
-      const e = { timeStamp: performance.now(), deltaMode: 0, deltaX: c.dx, deltaY: c.dy, ctrlKey: c.ctrl, metaKey: c.meta, shiftKey: false, clientX: c.x, clientY: c.y };
-      wheel(e, c.touch);
-    };
-    const onGestureStart = e => {
-      e.preventDefault();
-      gk = rf.getViewport().zoom;
-    };
-    const onGesture = e => {
-      e.preventDefault();
-      zoomAt(e.clientX, e.clientY, (gk * e.scale) / rf.getViewport().zoom);
-    };
-    const onDown = () => {
-      stop();
-      stopGlide();
-    };
-    el.addEventListener('wheel', onWheel, { passive: false, capture: true });
-    el.addEventListener('gesturestart', onGestureStart);
-    el.addEventListener('gesturechange', onGesture);
-    el.addEventListener('pointerdown', onDown, { capture: true });
+    const g = mapGestures(el, rf, { limits: kLimits, skip: '.glass', onStart: stop });
+    wheelRef.current = g.wheel;
     return () => {
-      el.removeEventListener('wheel', onWheel, { capture: true });
-      el.removeEventListener('gesturestart', onGestureStart);
-      el.removeEventListener('gesturechange', onGesture);
-      el.removeEventListener('pointerdown', onDown, { capture: true });
+      g.detach();
       wheelRef.current = null;
-      stopGlide();
     };
-  }, [rf, geo, zoomAt, setView, stop, kLimits]);
+  }, [rf, geo, stop, kLimits]);
 
   // ---------- selection, flows ----------
   const select = useCallback(id => {
@@ -577,8 +500,9 @@ export default function App() {
       {!IDE && <div ref={barRef} className="bar glass">
         <ServicePicker current={modelName} title={model?.title || 'Loading…'} subtitle={model?.subtitle} />
         {model && <FlowBar flows={model.flows} flow={flow} setFlow={setFlow} menuOpen={flowMenu} setMenuOpen={setFlowMenu} sort={flowSort} setSort={setFlowSort} />}
-        {/* The site only (the bar is not shown in the IDE, where Flow Trace is a tab of its own): an example trace. */}
-        <a className="bar-link" href="trace.html?demo=1" title="What the IntelliJ plugin draws from the code: one request, call by call">
+        {/* The site only (the bar is not shown in the IDE, where Flow Trace is a tab of its own): the shown flow's trace
+            when the plugin saved the service's traces (the first saved one when no flow is shown), else an example. */}
+        <a className="bar-link" href={traceHref(model, modelName, flow)} title={model?.traced?.length ? 'The flow class by class, as the plugin traced it from the code' : 'What the IntelliJ plugin draws from the code: one request, call by call'}>
           Flow Trace
         </a>
         <div className="seg" title="Detail level (1, 2, 3)">

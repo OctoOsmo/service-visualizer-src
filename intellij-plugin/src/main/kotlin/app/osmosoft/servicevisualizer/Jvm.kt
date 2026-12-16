@@ -94,7 +94,22 @@ internal object Jvm {
     fun string(a: UAnnotation?, vararg names: String): String? =
         a?.let { names.firstNotNullOfOrNull { n -> a.findDeclaredAttributeValue(n)?.let { strings(it).firstOrNull() } } }
 
-    private fun join(a: String, b: String) = ("/" + listOf(a, b).joinToString("/") { it.trim('/') }.trim('/')).let { if (it == "/") "/" else it }
+    private fun join(a: String, b: String) = ("/" + listOf(a, b).joinToString("/") { it.trim('/') }.trim('/')).let { if (it == "/") "/" else plain(it) }
+
+    /** A path variable without its regex, as people write it: `{id:[0-9a-f]{8}}` is `{id}`. */
+    internal fun plain(path: String) = buildString {
+        var depth = 0
+        var skip = false
+        for (c in path) {
+            when {
+                c == '{' -> if (depth++ == 0) append(c).also { skip = false }
+                c == '}' && depth > 0 -> if (--depth == 0) append(c)
+                depth == 0 -> append(c)
+                depth == 1 && c == ':' -> skip = true
+                depth == 1 && !skip -> append(c)
+            }
+        }
+    }
 
     /** Where code of [e] is, in the file the user edits (a Kotlin function, not its Java view). */
     fun source(e: PsiElement?): PsiElement? = if (e == null || compiled(e)) e else e.navigationElement ?: e

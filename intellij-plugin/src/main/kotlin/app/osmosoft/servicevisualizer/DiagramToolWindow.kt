@@ -144,14 +144,15 @@ internal object DiagramView {
     }
 
     /**
-     * The same for the Flow Trace tab: the flow picker as wide as its text now ([pickerText]), Group by Flow, Trace from
-     * Caret, Rebuild, and the tool window's own buttons (the map's Code Check and agent are not shown there).
+     * The same for the Flow Trace tab: the flow picker as wide as its text now ([pickerText]), Previous and Next Flow,
+     * Group by Flow, Trace from Caret, Rebuild, Save, and the tool window's own buttons (the map's Code Check and agent are
+     * not shown there).
      */
     fun traceTitleBarWidth(pickerText: String, windowTitle: String, tabs: List<String>, measure: (String) -> Int, px: (Int) -> Int): Int {
         val icon = px(28)
         val text = px(22)
         val picker = measure(pickerText) + px(16) + px(44)
-        val controls = picker + icon + measure("Trace from Caret") + px(16) + text + icon
+        val controls = picker + 3 * icon + measure("Trace from Caret") + px(16) + text + 2 * icon
         val head = measure(windowTitle) + px(20) + tabs.sumOf { measure(it) + text }
         return head + controls + 5 * icon + px(24)
     }
@@ -171,7 +172,7 @@ internal object DiagramView {
  */
 private val LOG = logger<DiagramPanel>()
 
-private class DiagramPanel(private val project: Project, toolWindow: ToolWindow) : SimpleToolWindowPanel(true, true) {
+private class DiagramPanel(private val project: Project, private val toolWindow: ToolWindow) : SimpleToolWindowPanel(true, true) {
     private val parent: Disposable = toolWindow.disposable
     private val diagrams = project.service<DiagramService>()
     private val browser = JBCefBrowser.createBuilder().build().also { Disposer.register(parent, it) }
@@ -192,9 +193,12 @@ private class DiagramPanel(private val project: Project, toolWindow: ToolWindow)
         object : DumbAwareAction("Reload from Files", "Read the project's .c4 files again", AllIcons.Actions.Refresh) {
             override fun actionPerformed(e: AnActionEvent) = diagrams.refresh(0)
         },
-        object : DumbAwareAction("Open in Browser", "Open this diagram in the default browser", AllIcons.General.Web) {
-            override fun actionPerformed(e: AnActionEvent) =
-                BrowserUtil.browse(state?.let { diagrams.server.modelUrl(it.model) } ?: diagrams.server.base)
+        object : DumbAwareAction("Open in Browser", "Open this diagram, or the flow trace shown, in the default browser", AllIcons.General.Web) {
+            override fun actionPerformed(e: AnActionEvent) {
+                // On the Flow Trace tab, the trace shown (the map when there is none).
+                val trace = (toolWindow.contentManager.selectedContent?.component as? FlowTracePanel)?.pageUrl(diagrams.server.base)
+                BrowserUtil.browse(trace ?: state?.let { diagrams.server.modelUrl(it.model) } ?: diagrams.server.base)
+            }
         },
         object : DumbAwareAction("Settings…", "Service Visualizer settings: agent, prompts, diagram skills, Code Check and flow order", AllIcons.General.Settings) {
             override fun actionPerformed(e: AnActionEvent) = ShowSettingsUtil.getInstance().showSettingsDialog(project, AgentConfigurable::class.java)

@@ -106,6 +106,14 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
 
     init {
         setContent(browser.component)
+        // The trackpad as on the diagram: JCEF's off-screen browser gets neither pinch nor fine scroll deltas.
+        MacTrackpad.pinch(browser.component) { x, y, f -> command("{type:'pinch',x:$x,y:$y,f:$f}") }
+        MacTrackpad.wheel(browser.cefBrowser.uiComponent as? JComponent ?: browser.component) { w ->
+            loaded && json != null && run {
+                command("{type:'wheel',x:${w.x},y:${w.y},dx:${w.dx},dy:${w.dy},ctrl:${w.ctrl},meta:${w.meta},touch:${w.touch}}")
+                true
+            }
+        }
         openQuery.addHandler { s ->
             runCatching { JsonParser.parseString(s).asJsonObject }.getOrNull()?.let { o ->
                 val url = o.get("file")?.asString ?: return@let
@@ -129,7 +137,7 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         }, browser.cefBrowser)
         browser.loadURL("${server.base}trace.html?ide=1")
 
-        val controls = listOf<AnAction>(EntryCombo(), GroupByFlowAction(), TraceCaretAction(), RefreshAction(), SaveTracesAction())
+        val controls = listOf<AnAction>(EntryCombo(), StepFlowAction(-1), StepFlowAction(1), GroupByFlowAction(), TraceCaretAction(), RefreshAction(), SaveTracesAction())
         val toolbar = ActionManager.getInstance().createActionToolbar("ServiceDiagramFlowTrace", DefaultActionGroup(controls), true)
         toolbar.targetComponent = this
         toolbar.layoutStrategy = ToolbarLayoutStrategy.WRAP_STRATEGY
@@ -318,6 +326,19 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
             .submit(AppExecutorUtil.getAppExecutorService())
     }
 
+    /**
+     * The trace shown, as the Flow Trace page of the viewer at [site] (the published site or the plugin's own server),
+     * with its flow of the diagram if it starts one; null while no trace is shown.
+     */
+    fun pageUrl(site: String): String? {
+        val trace = json?.takeIf { current != null }?.let { runCatching { JsonParser.parseString(it) }.getOrNull() } ?: return null
+        if (!trace.isJsonObject || trace.asJsonObject.has("error") || trace.asJsonObject.has("gone")) return null
+        val flow = flows.firstOrNull { it.label == currentFlow }
+        return SiteLink.traceUrl(site, flow?.service, flow?.id, flow?.label, trace)
+    }
+
+    private fun command(js: String) = browser.cefBrowser.executeJavaScript("window.svCommand && svCommand($js)", browser.cefBrowser.url, 0)
+
     private fun push() {
         val j = json ?: return
         if (!loaded) return
@@ -439,6 +460,36 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
                 e.presentation.isEnabled = false
             }
         }
+    }
+
+    /**
+     * Traces the previous ([d] -1) or next flow of the diagram, in the list's order, wrapping around, as on the map;
+     * flows not found in the code are skipped. From no flow of the diagram, Next starts at the first, Previous at the last.
+     */
+    private inner class StepFlowAction(private val d: Int) : DumbAwareAction(
+        if (d > 0) "Next Flow" else "Previous Flow", if (d > 0) "Trace the next flow of the diagram" else "Trace the previous flow of the diagram",
+        if (d > 0) AllIcons.Actions.Forward else AllIcons.Actions.Back,
+    ) {
+        private val traceable get() = flows.filter { it.entries.isNotEmpty() }
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+        override fun update(e: AnActionEvent) {
+            val list = traceable
+            val k = list.indexOfFirst { it.label == currentFlow }
+            e.presentation.isEnabled = list.size > 1 || (list.size == 1 && k < 0)
+            if (e.presentation.isEnabled) {
+                e.presentation.description = "${templatePresentation.description}: ${list[next(list, k)].label}"
+            }
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val list = traceable
+            if (list.isEmpty()) return
+            val f = list[next(list, list.indexOfFirst { it.label == currentFlow })]
+            show(f.entries[0], f.label)
+        }
+
+        private fun next(list: List<BusinessFlows.Flow>, k: Int) = ((if (k < 0) (if (d > 0) -1 else 0) else k) + d + list.size) % list.size
     }
 
     /** The list by the business flows of the diagram, or by the kind of entry (endpoints, listeners, timers). */

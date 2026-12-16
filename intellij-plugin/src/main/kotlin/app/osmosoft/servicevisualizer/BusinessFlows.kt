@@ -126,7 +126,17 @@ internal object BusinessFlows {
     }
 
     /** Lower case, `{unifiedId}` as `{}`, so `/v1/properties/{id}` in a flow matches `/v1/properties/{unifiedId}`. */
-    private fun normalize(s: String) = s.lowercase().replace(Regex("\\{[^}]*}"), "{}")
+    /** Lower case, each path variable `{…}` as `{}`, a regex in it included (`{id:[0-9a-f]{8}-…}` has braces of its own). */
+    internal fun normalize(s: String) = buildString {
+        var depth = 0
+        for (c in s.lowercase()) {
+            when {
+                c == '{' -> if (depth++ == 0) append("{}")
+                c == '}' && depth > 0 -> depth--
+                depth == 0 -> append(c)
+            }
+        }
+    }
 
     private fun JsonObject.str(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
 

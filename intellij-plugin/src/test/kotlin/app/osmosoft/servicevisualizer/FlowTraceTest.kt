@@ -211,6 +211,18 @@ class FlowTraceTest : BasePlatformTestCase() {
         }
     }
 
+    fun testAPathVariableWithARegexIsOneVariable() {
+        val file = myFixture.addFileToProject("src/main/java/demo/Api.java", "package demo; class Api {}")
+        val pointer = ReadAction.compute<com.intellij.psi.SmartPsiElementPointer<com.intellij.psi.PsiFile>, RuntimeException> {
+            com.intellij.psi.SmartPointerManager.createPointer(file)
+        }
+        fun http(label: String) = FlowEntry(label, "http", "Api", pointer)
+        val all = listOf(http("GET /dolphin/api"), http("POST /dolphin/api/reprocess/{id:[0-9a-f]{8}-[0-9a-f]{4}}"))
+        assertEquals(listOf("POST /dolphin/api/reprocess/{id:[0-9a-f]{8}-[0-9a-f]{4}}"), BusinessFlows.pick(all, "support -> api 'post /dolphin/api/reprocess/{id}.'").map { it.label })
+        // The entry's own label leaves the regex out.
+        assertEquals("/dolphin/api/reprocess/{id}/{n}", Jvm.plain("/dolphin/api/reprocess/{id:[0-9a-f]{8}-[0-9a-f]{4}}/{n}"))
+    }
+
     private fun annotation(pkg: String, name: String, body: String = "") =
         lib("${pkg.replace('.', '/')}/$name.java", "package $pkg; public @interface $name { $body }")
 

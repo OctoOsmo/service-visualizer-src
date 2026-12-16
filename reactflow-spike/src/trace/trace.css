@@ -14,6 +14,24 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 .demo-note .back:hover { color: var(--text); }
 .demo-note .get { background: #1d4ed8; color: #fff; border-radius: 8px; padding: 6px 12px; font-weight: 600; }
 .demo-note .get:hover { background: #2563eb; }
+.demo-note .flow-name { white-space: nowrap; }
+.flow-menu { position: relative; flex: none; display: flex; align-items: center; gap: 4px; }
+.demo-note .flow-step { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 30px; border-radius: 8px;
+  color: var(--muted); border: 1px solid transparent; }
+.demo-note .flow-step:hover { color: var(--text); background: #17233d; border-color: #33466b; }
+.flow-menu button { display: inline-flex; align-items: center; gap: 10px; max-width: 300px; padding: 6px 10px 6px 12px; border: 1px solid #2a3654;
+  border-radius: 8px; background: #111a2e; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.flow-menu button span { flex: initial; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-menu button svg { flex: none; color: var(--muted); transition: transform .15s; }
+.flow-menu button:hover, .flow-menu button.open { background: #17233d; border-color: #33466b; }
+.flow-menu button.open svg { transform: rotate(180deg); }
+.flow-list { position: absolute; top: calc(100% + 6px); left: 32px; z-index: 20; min-width: 100%; width: max-content; max-width: 360px;
+  max-height: calc(100vh - 90px); overflow: auto; padding: 6px; border: 1px solid #1e293b; border-radius: 12px;
+  background: rgba(15, 23, 42, 0.97); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.demo-note .flow-list a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.demo-note .flow-list a:hover { background: #17233d; }
+.demo-note .flow-list a.current { background: #1b2a47; font-weight: 600; }
+
 .demo .trace .canvas { top: 52px; }
 .trace .react-flow { --xy-background-color: transparent; background: transparent; }
 .react-flow__handle.h { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }

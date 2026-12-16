@@ -4,7 +4,9 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { Background, BaseEdge, Handle, Position, ReactFlow, useReactFlow } from '@xyflow/react';
 import { KIND, TYPE } from '../theme.js';
 import { CARD, TAGS, layout, stepsText } from './layout.js';
+import { mapGestures } from '../wheel.js';
 
+const ZOOM = { min: 0.05, max: 3 };
 const open = (file, offset) => file && window.svIdeOpen?.(JSON.stringify({ file, offset }));
 const H = () => (
   <>
@@ -230,6 +232,58 @@ function Panel({ t, byId, sel, lay, onStep, back }) {
   );
 }
 
+/** The flow shown and, open, every flow the plugin saved for the service; like the map's picker. */
+function FlowMenu({ pub }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = e => !ref.current?.contains(e.target) && setOpen(false);
+    const esc = e => e.key === 'Escape' && setOpen(false);
+    addEventListener('pointerdown', away);
+    addEventListener('keydown', esc);
+    return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', esc); };
+  }, [open]);
+  const href = id => `?model=${encodeURIComponent(pub.service)}&flow=${encodeURIComponent(id)}`;
+  const k = pub.flows.findIndex(f => f.id === pub.flow);
+  const near = d => pub.flows[((k < 0 ? (d > 0 ? -1 : 0) : k) + d + pub.flows.length) % pub.flows.length];
+  const many = pub.flows.length > 1;
+  // [ and ] step through the flows, as on the map.
+  useEffect(() => {
+    if (!many) return;
+    const key = e => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.key !== '[' && e.key !== ']')) return;
+      location.href = href(near(e.key === ']' ? 1 : -1).id);
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+  const label = pub.flows.find(f => f.id === pub.flow)?.label || pub.label;
+  if (!pub.flows.length) return <b className="flow-name">{label}</b>;
+  const step = (d, title) => (
+    <a className="flow-step" href={href(near(d).id)} title={`${title}: ${near(d).label} (${d > 0 ? ']' : '['})`}>
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={d > 0 ? 'M3.5 2 6.5 5 3.5 8' : 'M6.5 2 3.5 5 6.5 8'} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </a>
+  );
+  return (
+    <div className="flow-menu" ref={ref}>
+      {many && step(-1, 'Previous flow')}
+      <button type="button" className={open ? 'open' : ''} title="Another flow of the service" onClick={() => setOpen(o => !o)}>
+        <span>{label}</span>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {open && (
+        <div className="flow-list">
+          {pub.flows.map(f => (
+            <a key={f.id} className={f.id === pub.flow ? 'current' : ''} href={href(f.id)}>{f.label}</a>
+          ))}
+        </div>
+      )}
+      {many && step(1, 'Next flow')}
+    </div>
+  );
+}
+
 export default function Trace() {
   const [t, setT] = useState(() => window.__svTrace || null);
   const [lay, setLay] = useState(null);
@@ -274,6 +328,18 @@ export default function Trace() {
       requestAnimationFrame(() => flow.fitView({ padding: { x: '64px', y: '48px' }, maxZoom: 1.5 }));
     }
   }, [lay]);
+
+  // The map's gestures. In the IDE the plugin sends the trackpad itself: svCommand({ type: 'wheel' | 'pinch', … }).
+  const [canvas, setCanvas] = useState(null);
+  useEffect(() => {
+    if (!canvas) return;
+    const g = mapGestures(canvas, flow, { limits: () => ({ min: ZOOM.min, max: ZOOM.max }) });
+    window.svCommand = c => (c.type === 'wheel' ? g.wheel(c) : c.type === 'pinch' ? g.pinch(c.x, c.y, c.f) : undefined);
+    return () => {
+      g.detach();
+      window.svCommand = undefined;
+    };
+  }, [flow, canvas]);
 
   const byId = useMemo(() => Object.fromEntries((t?.nodes || []).map(n => [n.id, n])), [t]);
   const chooseStep = n => { setPick(null); setStep(n); };
@@ -336,8 +402,11 @@ export default function Trace() {
     <div className="trace">
       {pub && (
         <div className="demo-note">
-          <a className="back" href={`./?model=${encodeURIComponent(pub.service)}&flow=${encodeURIComponent(pub.flow)}`}>← {pub.label}</a>
-          <span><b>Traced from the code</b>{pub.generated ? ` on ${pub.generated}` : ''} by the Service Visualizer plugin, class by class.
+          {pub.service && <a className="back" href={`./?model=${encodeURIComponent(pub.service)}${pub.flow ? `&flow=${encodeURIComponent(pub.flow)}` : ''}`} title="Back to the flow on the service map">← {pub.service}</a>}
+          <FlowMenu pub={pub} />
+          <span>{pub.live
+            ? <><b>From the IDE</b>: the code as it is now, traced by the Service Visualizer plugin, class by class.</>
+            : <><b>Traced from the code</b>{pub.generated ? ` on ${pub.generated}` : ''} by the Service Visualizer plugin, class by class.</>}
             {pub.entries.length > 1 && <> Starts at {pub.entries.map((e, i) => (
               <Fragment key={i}>{i > 0 && ', '}{i === pub.entry ? <b>{e}</b> : <a href={`?model=${encodeURIComponent(pub.service)}&flow=${encodeURIComponent(pub.flow)}&entry=${i}`}>{e}</a>}</Fragment>
             ))}.</>}
@@ -353,8 +422,8 @@ export default function Trace() {
           <a className="get" href="https://plugins.jetbrains.com/plugin/36843" target="_blank" rel="noopener">Get the plugin</a>
         </div>
       )}
-      <div className="canvas">
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} minZoom={0.05} maxZoom={3}
+      <div className="canvas" ref={setCanvas}>
+        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} minZoom={ZOOM.min} maxZoom={ZOOM.max} zoomOnScroll={false}
           nodesConnectable={false} elementsSelectable={false} proOptions={{ hideAttribution: true }}
           onPaneClick={() => { setStep(null); setPick(null); }}
           onNodeClick={(e, n) => { if (n.id !== 'frame') { setStep(null); setPick({ node: n.id }); } }}

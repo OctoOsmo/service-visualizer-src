@@ -72,7 +72,18 @@ The plugin also uses the IDE's code analysis (Java/Spring, when the Java plugin 
   arguments (e.g. `--model …`) and the prompts are in *Settings | Tools | Service Visualizer* (`{repo}`,
   `{service}`, `{findings}` are filled in). The agent edits the `.c4` files and the diagram redraws as it goes; review
   the changes before committing.
+- **Flow Trace** (tab of the tool window; *Trace Flow from Here* in the editor's context menu) — one flow through the
+  code, class by class and step by step: from an endpoint, a listener, a timer or any method to the database, queues
+  and HTTP calls it ends in, built by the IDE from the code as it is (unsaved edits included). *Previous / Next Flow*
+  step through the diagram's flows. *Save Flow Traces for the Site* traces every business flow of the diagram from each
+  of its entries and writes them to `docs/architecture/<service>.traces.json` (without file paths and offsets, so the
+  diff shows only what changed in the flows); commit it with the diagram, e.g. once before the pull request. The site
+  then has *Trace by classes →* in those flows' panels (`trace.html?model=<service>&flow=<id>`), back to the map with
+  `?flow=<id>`, a menu of the service's saved flows and ‹ › (`[` / `]`) to step through them. Flows the plugin could
+  not find an entry for are listed in the notification.
 - **Reload from Files** (title bar) — reads the `.c4` files again, for changes the IDE did not notice (e.g. made outside it).
+- **Open in Browser** (title bar) — opens the diagram in the plugin's local viewer; on the Flow Trace tab, the trace
+  shown, carried in the link after `#trace=` (gzip, base64url; the browser does not send the fragment to the server).
 - **Settings…** (gear in the title bar) — opens *Settings | Tools | Service Visualizer*: agent, its command and arguments, prompts, skills and Code Check.
 
 ### Requirements
@@ -122,7 +133,8 @@ npm start                       # http://127.0.0.1:8080  (PORT=... to change)
 `/?model=<name>` to pick a model (default `order-service`); `&debug` exposes `window.__viz` (used by `snapshot`). For
 work on the viewer itself, `cd reactflow-spike && npm run dev` reloads on every edit (models from `npm start`).
 `npm run build-site -- site [<repo dir>...]` builds a static site with the viewer and the diagrams of `models/` and of
-the repos given (`<repo>/docs/architecture`).
+the repos given (`<repo>/docs/architecture`); a `<service>.traces.json` next to a diagram (saved by the plugin, see
+*Flow Trace*) is published with it as `models/<service>.traces.json`.
 
 Tests of the viewer: `node --test 'reactflow-spike/src/**/*.test.js'` (its logic), `npm run map-smoke` and
 `npm run trace-smoke` (the Service Map and the Flow Trace page in a headless Chrome; set `CHROME` if it is not found).

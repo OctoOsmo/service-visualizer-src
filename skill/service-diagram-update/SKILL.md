@@ -26,7 +26,7 @@ If nothing that the diagram shows has changed, say so and stop.
 
 ## 2. Edit
 
-Apply only the changes, following conventions:
+Apply only the changes with the file edit tool (not `sed -i`, which BSD sed on macOS misreads), following conventions:
 
 - New input, output or neighbour: add the element, its links and the step in the flow it belongs to (or a new flow).
   A new component goes into the module of its capability; if it pushes the service past ~14 ungrouped components,

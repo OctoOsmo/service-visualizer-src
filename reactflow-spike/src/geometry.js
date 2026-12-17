@@ -116,6 +116,25 @@ export async function buildGeometry(model) {
     v.n += a ? 1 : -1;
   }
   const sideOf = Object.fromEntries(Object.entries(votes).map(([id, v]) => [id, Math.sign(v.n) || v.first]));
+  // A neighbour with no clear side, linked mostly to neighbours on the other side, joins them: otherwise those links
+  // would run all the way round the box.
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const [id, v] of Object.entries(votes)) {
+      if (Math.abs(v.n) > 1 || nodeById[id]?.kind === 'idp') continue;
+      const pull = { 1: 0, [-1]: 0 };
+      for (const l of links) {
+        const o = l.from === id ? l.to : l.to === id ? l.from : null;
+        if (o && o !== id && sideOf[o] && !isComp(o) && o !== svc.id) pull[sideOf[o]]++;
+      }
+      const other = -sideOf[id];
+      if (pull[other] > pull[sideOf[id]]) {
+        sideOf[id] = other;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
   const flipped = new Set();
   for (const l of links) {
     const a = isComp(l.from), b = isComp(l.to);
@@ -479,13 +498,30 @@ export async function buildGeometry(model) {
       }
     }
   }
+  // A system whose gap among the queues ended up above or below them all has nothing to pass through: it moves into the
+  // queue column itself, and whatever sits further out moves a column in with it.
+  for (const [id, v] of Object.entries(via)) {
+    const r = rect[id], side = place[id].side;
+    const col2 = columns[`${side}:2`] || [];
+    if (col2.length !== 1) continue;
+    const col1 = (columns[`${side}:1`] || []).filter(n => rect[n.id] && !place[n.id].via);
+    if (col1.some(n => rect[n.id].y < r.y + r.h + 30 && rect[n.id].y + rect[n.id].h > r.y - 30)) continue;
+    const dx = side < 0 ? v.inner - (r.x + r.w) : v.inner - r.x;
+    for (const [o, p] of Object.entries(place)) {
+      if (p.side !== side || p.col < 2 || !rect[o]) continue;
+      rect[o].x += dx;
+      p.col--;
+    }
+    delete via[id];
+  }
   // Identity providers not drawn in a column sit in a row above the box.
   const topIdps = idps.filter(n => !place[n.id]);
   if (topIdps.length) {
-    const top = Math.min(box.y, ...Object.values(rect).filter(q => q.y !== undefined).map(q => q.y));
     const rs = topIdps.map(n => (rect[n.id] = sizeOf(n)));
     const gap = 260, total = rs.reduce((a, r) => a + r.w, 0) + gap * (rs.length - 1);
     let x = box.cx - total / 2;
+    // Just above the box, unless a column reaches up under the row.
+    const top = Math.min(box.y, ...Object.values(rect).filter(q => q.y !== undefined && q.x < x + total + 60 && q.x + q.w > x - 60).map(q => q.y));
     for (const r of rs) {
       r.x = x;
       r.y = top - 120 - r.h;
@@ -499,11 +535,50 @@ export async function buildGeometry(model) {
     r.cy = r.y + r.h / 2;
   }
 
+  // Ports are in the layout's order, not their neighbours': lines leaving them would cross right outside the box. The
+  // ports of a side swap places to the order of the neighbours, and the line inside the box takes a jog at the frame to
+  // its new place; jogs whose runs along the frame overlap keep apart in lanes.
+  for (const side of [1, -1]) {
+    const stubs = {};
+    for (const l of links) {
+      if (!(l.i in port) || (port[l.i].x === box.x2) !== side > 0) continue;
+      const ext = isComp(l.from) ? l.to : l.from;
+      const st = (stubs[stubOf[l.i]] ||= { y: port[l.i].y, ls: [], to: via[ext]?.y ?? rect[ext]?.cy });
+      st.ls.push(l);
+    }
+    const all = Object.values(stubs).filter(st => st.to !== undefined).sort((a, b) => a.y - b.y);
+    const ys = all.map(st => st.y);
+    const moves = [...all].sort((a, b) => a.to - b.to || a.y - b.y).map((st, n) => ({ st, dy: ys[n] - st.y })).filter(m => Math.abs(m.dy) >= 0.01);
+    const lanes = [];
+    for (const m of [...moves].sort((a, b) => Math.abs(a.dy) - Math.abs(b.dy))) {
+      const lo = Math.min(m.st.y, m.st.y + m.dy) - 8, hi = Math.max(m.st.y, m.st.y + m.dy) + 8;
+      m.lane = 0;
+      while (lanes.some(r => r.lane === m.lane && r.lo < hi && r.hi > lo)) m.lane++;
+      lanes.push({ lane: m.lane, lo, hi });
+    }
+    for (const { st, dy, lane } of moves) {
+      for (const l of st.ls) {
+        port[l.i] = { ...port[l.i], y: st.y + dy };
+        const sec = innerEdge[`L${l.i}`]?.sections[0];
+        if (!sec) continue;
+        const pts = [sec.startPoint, ...(sec.bendPoints || []), sec.endPoint];
+        if (side < 0) pts.reverse();
+        const end = pts[pts.length - 1], prev = pts[pts.length - 2], jog = (14 + lane * 8) / s, y = end.y + dy / s;
+        const x = Math.abs(end.x - prev.x) > jog + 14 / s ? end.x - side * jog : prev.x;
+        pts.splice(pts.length - 1, 1, ...(x === prev.x ? [] : [{ x, y: end.y }]), { x, y }, { x: end.x, y });
+        if (side < 0) pts.reverse();
+        innerEdge[`L${l.i}`].sections = [{ startPoint: pts[0], bendPoints: pts.slice(1, -1), endPoint: pts[pts.length - 1] }];
+      }
+    }
+  }
   // ---------- edges (world coordinates) ----------
   // Each edge: d (path), tail [from, to] for the arrow head, scale (s for inner edges), label {x, y, inner}.
   const edges = [];
   const around = [];
-  for (const l of links) {
+  const rounds = { up: 0, dn: 0 };
+  // Links between neighbours on opposite sides go last: they round the box outside the lanes round each column.
+  const opposite = l => !isComp(l.from) && !isComp(l.to) && place[l.from] && place[l.to] && place[l.from].side !== place[l.to].side;
+  for (const l of [...links].sort((a, b) => opposite(a) - opposite(b))) {
     const e = innerEdge[`L${l.i}`];
     if (e) {
       const sec = e.sections[0];
@@ -584,10 +659,42 @@ export async function buildGeometry(model) {
             + (y < box.y ? topIdps.length : 0);
           const [up, dn] = [crowd(box.y - 46), crowd(box.y2 + 46)];
           const above = up < dn || (up === dn && (ra.cy + rb.cy) / 2 < box.y + box.h / 2);
-          const y = above ? box.y - 46 : box.y2 + 46;
-          const ax = ra.cx < box.cx ? ra.x2 : ra.x, bx = rb.cx < box.cx ? rb.x2 : rb.x;
-          const sa = ax < box.cx ? 1 : -1, sb = bx < box.cx ? 1 : -1;
-          const pts = [{ x: ax, y: ra.cy }, { x: ax + sa * 34, y: ra.cy }, { x: ax + sa * 34, y }, { x: bx + sb * 34, y }, { x: bx + sb * 34, y: rb.cy }, { x: bx, y: rb.cy }];
+          // The ends leave by the outer face and turn just outside their column, clear of the labels between the
+          // columns; each such link has its own lane, past every node it runs under or over.
+          const lane = rounds[above ? 'up' : 'dn']++;
+          const colOf = id => Object.entries(rect).filter(([o, q]) => q.x !== undefined && place[o]?.side === place[id]?.side && place[o]?.col === place[id]?.col).map(([, q]) => q);
+          const sa = ra.cx < box.cx ? -1 : 1, sb = rb.cx < box.cx ? -1 : 1;
+          const ax = sa < 0 ? ra.x : ra.x2, bx = sb < 0 ? rb.x : rb.x2;
+          // On its way to the lane the line passes the nodes below (or above) its end and the labels stacked by them: it
+          // keeps outside those too.
+          const stacks = links.filter(m => m.label && rect[m.from] && rect[m.to] && place[m.from] && place[m.to] && place[m.from].side === place[m.to].side && place[m.from].col !== place[m.to].col)
+            .map(m => {
+              const inr = place[m.from].col < place[m.to].col ? m.from : m.to, q = rect[inr], sd = place[inr].side, w = labelW(m) + 12;
+              const n = links.filter(o => o.label && (o.from === inr || o.to === inr) && place[o.from === inr ? o.to : o.from]?.col > place[inr].col).length;
+              const x = sd < 0 ? q.x - 16 - w : q.x2 + 16;
+              return { x, x2: x + w, y: q.cy - n * 15 - 12, y2: q.cy + n * 15 + 12, side: sd };
+            });
+          const vx = (id, s) => {
+            const edge = s < 0 ? Math.min(...colOf(id).map(q => q.x)) : Math.max(...colOf(id).map(q => q.x2));
+            const lanes = around.filter(a => a.out === s).map(a => a.x);
+            let x = s < 0 ? Math.min(edge - 34, ...lanes.map(x => x - 28)) - lane * 14 : Math.max(edge + 34, ...lanes.map(x => x + 28)) + lane * 14;
+            const cy = rect[id].cy, onWay = q => (above ? q.y < cy : q.y2 > cy);
+            const obstacles = [...Object.entries(rect).filter(([o, q]) => q.x !== undefined && o !== id && place[o]?.side === s).map(([, q]) => q), ...stacks.filter(b => b.side === s)].filter(onWay);
+            for (let moved = true; moved; ) {
+              moved = false;
+              for (const q of obstacles) {
+                if (q.x - 14 < x && q.x2 + 14 > x) {
+                  x = s < 0 ? q.x - 34 - lane * 14 : q.x2 + 34 + lane * 14;
+                  moved = true;
+                }
+              }
+            }
+            return x;
+          };
+          const xa = vx(l.from, sa), xb = vx(l.to, sb);
+          const under = Object.values(rect).filter(q => q.x !== undefined && q.x < Math.max(xa, xb) && q.x2 > Math.min(xa, xb));
+          const y = above ? Math.min(box.y, ...under.map(q => q.y)) - 46 - lane * 34 : Math.max(box.y2, ...under.map(q => q.y2)) + 46 + lane * 34;
+          const pts = [{ x: ax, y: ra.cy }, { x: xa, y: ra.cy }, { x: xa, y }, { x: xb, y }, { x: xb, y: rb.cy }, { x: bx, y: rb.cy }];
           edges.push({ id: `out${l.i}`, l, inner: false, scale: 1.1, arrow: true, d: roundedPath(pts, 24), tail: pts.slice(-2), source: l.from, target: l.to, label: l.label ? { x: box.cx, y } : null });
           continue;
         }
@@ -603,15 +710,24 @@ export async function buildGeometry(model) {
           // Opposite links between the same pair (and any others round the same side) take their own lane.
           const lo2 = Math.min(ra.cy, rb.cy), hi2 = Math.max(ra.cy, rb.cy);
           const lane = around.filter(a => a.out === out && a.lo < hi2 && a.hi > lo2).length;
-          around.push({ out, lo: lo2, hi: hi2 });
           // Clear the wider of the two ends and of the nodes between them.
           const all = [ra, rb, ...between];
           const x = (out < 0 ? Math.min(...all.map(q => q.x)) - 46 : Math.max(...all.map(q => q.x2)) + 46) + out * lane * 18;
+          around.push({ out, lo: lo2, hi: hi2, x });
           const A = { x: out < 0 ? ra.x : ra.x2, y: ra.cy + lane * 10 }, B = { x: out < 0 ? rb.x : rb.x2, y: rb.cy + lane * 10 };
           const dy = Math.sign(B.y - A.y) * 24;
           d = `M${A.x},${A.y} H${x - out * 24} Q${x},${A.y} ${x},${A.y + dy} V${B.y - dy} Q${x},${B.y} ${x - out * 24},${B.y} H${B.x}`;
           tail = [{ x: B.x + out * 10, y: B.y }, B];
-          label = { x: x + out * (labelW(l) / 2 - 12), y: (A.y + B.y) / 2 + lane * 34 };
+          // The label hangs off the lane away from the column, unless a gap in the column next to the lane holds it
+          // clear of the nodes and the labels already there: then it stays within the column's width.
+          const w = labelW(l), mid = (A.y + B.y) / 2 + lane * 34, cx = x - out * (w / 2 - 12);
+          const taken = [...Object.values(rect).filter(q => q.x !== undefined),
+            ...edges.filter(e => !e.inner && e.label).map(e => ({ x: e.label.x - labelW(e.l) / 2, x2: e.label.x + labelW(e.l) / 2, y: e.label.y - 13, y2: e.label.y + 13 }))];
+          const free = y => !taken.some(q => q.x < cx + w / 2 + 6 && q.x2 > cx - w / 2 - 6 && q.y < y + 19 && q.y2 > y - 19);
+          const ys = [];
+          for (let d = 0; d <= Math.abs(B.y - A.y) / 2 - 30; d += 4) ys.push(mid - d, mid + d);
+          const y = ys.find(free);
+          label = y === undefined ? { x: x + out * (w / 2 - 12), y: mid } : { x: cx, y };
         } else if (stacked) {
           const x = (Math.max(ra.x, rb.x) + Math.min(ra.x2, rb.x2)) / 2;
           const A = { x, y: down ? ra.y2 : ra.y }, B = { x, y: down ? rb.y : rb.y2 };

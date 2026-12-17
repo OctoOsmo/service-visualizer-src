@@ -30,6 +30,14 @@ const neighbours = m.nodes.filter(n => !n.parent);
 const byId = new Map(m.nodes.map(n => [n.id, n]));
 const name = id => byId.get(id)?.label || id;
 
+// Leftovers of shell edits: an empty .c4 (BSD `sed -i` turns a file name starting with w into a write command) and
+// HTML entities written instead of arrows.
+for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.c4'))) {
+  const text = fs.readFileSync(path.join(dir, f), 'utf8');
+  if (!text.trim()) warnings.push(`${f}: empty file next to the model; delete it`);
+  else if (/&(gt|lt|amp);/.test(text)) errors.push(`${f}: HTML entity (&gt; &lt; &amp;) in the model; write the character itself`);
+}
+
 if (!m.service.summary) warnings.push(`service: no summary (subtitle on the overview)`);
 if (!m.service.description) warnings.push(`service: no description`);
 if (comps.length < 3) warnings.push(`${comps.length} components: too few to show how data is processed`);

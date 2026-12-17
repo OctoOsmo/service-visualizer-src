@@ -45,6 +45,8 @@ Dead code (never called, configured but unused) is drawn too, tagged `#dead` wit
 ## 3. Write the model
 
 Copy `VIZ/models/specification.c4` into `docs/architecture/`, then write `<service>.c4` following conventions ("Model").
+Edit `.c4` files with the file edit tool, not `sed -i`: BSD sed (macOS) reads the next argument as a backup suffix
+and leaves stray files. Write `->`, `<`, `&` as they are, never as HTML entities.
 
 ## 4. Check
 

@@ -1,6 +1,7 @@
 // World geometry of the service map: the service is a box; its components are
 // laid out by ELK in "component units" and drawn inside the box scaled by s, so they become readable only when you zoom
-// in. Externals sit in columns left (producers) and right (consumers) of the box; identity providers sit above it.
+// in. Externals sit in columns left (producers, outermost; queues they write to next to the box) and right (consumers) of
+// the box; identity providers sit above it.
 // Components may be grouped into modules, drawn as frames inside the box: each module is laid out by ELK on its own,
 // then the modules are placed as single nodes (on a grid when every component has a module).
 import { TYPE, clamp } from './theme.js';
@@ -338,12 +339,25 @@ export async function buildGeometry(model) {
       place[ext].ys.push(port[l.i].y);
     }
   }
+  // Left to right the map reads producers, the queues they write to, the service. So where queues feed the service,
+  // the systems calling it from that side sit a column further out and their own calls pass through a gap among the queues.
+  const via = {};
+  for (const side of [-1]) {
+    const col1 = Object.entries(place).filter(([, p]) => p.side === side);
+    if (!col1.some(([id]) => nodeById[id]?.kind === 'queue')) continue;
+    for (const [id, p] of col1) {
+      if (['queue', 'idp', 'database'].includes(nodeById[id]?.kind)) continue;
+      p.col = 2;
+      place[`via:${id}`] = { side, col: 1, ys: p.ys, via: id };
+    }
+  }
   for (let changed = true; changed; ) {
     changed = false;
     for (const l of links) {
       for (const [a, b] of [[l.from, l.to], [l.to, l.from]]) {
         if (place[a] && !place[b] && nodeById[b] && !nodeById[b].parent && nodeById[b].kind !== 'idp') {
-          place[b] = { side: place[a].side, col: place[a].col, anchor: a };
+          if (place[a].via) continue;
+          place[b] = { side: place[a].side, col: place[a].col + 1, anchor: a };
           changed = true;
         }
       }
@@ -382,24 +396,44 @@ export async function buildGeometry(model) {
     (columns[key] = columns[key] || []).push(n);
     rect[n.id] = sizeOf(n);
   }
+  for (const [id, p] of Object.entries(place)) {
+    if (!p.via) continue;
+    columns[`${p.side}:1`].push({ id });
+    rect[id] = { w: 0, h: 26 };
+    stackH[id] = stackH[p.via];
+    delete stackH[p.via];
+  }
   for (const side of [1, -1]) {
     let edgeX = side > 0 ? box.x2 : box.x;
     for (let col = 1; columns[`${side}:${col}`]; col++) {
       const nodes = columns[`${side}:${col}`];
-      const lw = Math.max(0, ...nodes.flatMap(n => links.filter(l => (l.from === n.id || l.to === n.id) && l.i in port).map(labelW)));
+      // Links into the column: from the box (col 1) or from the column before it.
+      const inner = (l, n) => {
+        const o = l.from === n.id ? l.to : l.to === n.id ? l.from : null;
+        return o !== null && (col === 1 ? l.i in port : place[o]?.col === col - 1 && place[o].side === side);
+      };
+      // Beyond col 1 the gap also holds labels of links routed round the column before it.
+      const prev = col > 1 ? (columns[`${side}:${col - 1}`] || []).map(n => n.id) : [];
+      const roundW = Math.max(0, ...links.filter(l => l.label && prev.includes(l.from) && prev.includes(l.to)).map(labelW));
+      const viaW = nodes.flatMap(n => (place[n.id].via ? portLinksOf[place[n.id].via].map(labelW) : []));
+      const lw = Math.max(0, ...viaW, ...nodes.flatMap(n => links.filter(l => inner(l, n)).map(labelW))) + (roundW && roundW + 40);
       const face = edgeX + side * (lw + 110);
       for (const n of nodes) {
         const r = rect[n.id];
         r.x = side > 0 ? face : face - r.w;
         const p = place[n.id];
         if (!p.anchor) r.want = p.ys.reduce((a, b) => a + b, 0) / p.ys.length;
+        // A system whose calls pass through the queue column sits level with that gap and the queues it writes to.
+        if (via[n.id]) {
+          const ys = [via[n.id].y, ...links.filter(l => inner(l, n)).map(l => rect[l.from === n.id ? l.to : l.from]).map(q => q.y + q.h / 2)];
+          r.want = ys.reduce((a, b) => a + b, 0) / ys.length;
+        }
       }
-      // Nodes reached only through another external sit next to it, away from the box's middle.
+      // Nodes reached only through other externals sit a column further out, level with the nodes they link to.
       for (const n of nodes) {
-        const p = place[n.id];
-        if (!p.anchor) continue;
-        const a = rect[p.anchor], dir = a.want < box.y + box.h / 2 ? -1 : 1;
-        rect[n.id].want = a.want + dir * (a.h / 2 + rect[n.id].h / 2 + Math.max(CHAIN_GAP, pairGap(n.id, p.anchor))) + dir * 0.01;
+        if (!place[n.id].anchor) continue;
+        const ys = links.filter(l => inner(l, n)).map(l => rect[l.from === n.id ? l.to : l.from]).map(r => r.y + r.h / 2);
+        rect[n.id].want = ys.reduce((a, b) => a + b, 0) / ys.length;
       }
       nodes.sort((a, b) => rect[a.id].want - rect[b.id].want);
       let y = -Infinity;
@@ -407,13 +441,18 @@ export async function buildGeometry(model) {
       nodes.forEach((n, k) => {
         const r = rect[n.id], pad = Math.max(0, ((stackH[n.id] || 0) - r.h) / 2);
         r.y = Math.max(r.want - r.h / 2, y + pad);
-        y = r.y + r.h + pad + Math.max(place[n.id].anchor || (nodes[k + 1] && place[nodes[k + 1].id].anchor) ? CHAIN_GAP : 30, pairGap(n.id, nodes[k + 1]?.id));
+        y = r.y + r.h + pad + Math.max(30, pairGap(n.id, nodes[k + 1]?.id));
       });
       const shift = nodes.reduce((acc, n) => acc + (rect[n.id].want - rect[n.id].h / 2 - rect[n.id].y), 0) / nodes.length;
       nodes.forEach(n => {
         rect[n.id].y += shift;
       });
       edgeX = side > 0 ? Math.max(...nodes.map(n => rect[n.id].x + rect[n.id].w)) : Math.min(...nodes.map(n => rect[n.id].x));
+      for (const n of nodes) {
+        if (!place[n.id].via) continue;
+        via[place[n.id].via] = { y: rect[n.id].y + rect[n.id].h / 2, inner: face, outer: edgeX };
+        delete rect[n.id];
+      }
     }
   }
   // Identity providers not drawn in a column sit in a row above the box.
@@ -458,21 +497,27 @@ export async function buildGeometry(model) {
       const r = rect[ext];
       const p = port[l.i];
       const right = p.x === box.x2;
-      const faceX = right ? r.x : r.x2;
+      const v = via[ext];
+      const faceX = v ? v.inner : right ? r.x : r.x2;
+      const cy = v ? v.y : r.cy;
       const { seg, dy } = labelSlot[l.i];
-      const S = { x: faceX + (right ? -seg : seg), y: r.cy };
+      const S = { x: faceX + (right ? -seg : seg), y: cy };
       const k = Math.abs(S.x - p.x) / 2;
       const outbound = isComp(l.from);
       const dir = right ? 1 : -1; // away from the box
+      // Through the queue column: from the node to the gap, straight through it, then on as usual.
+      const nx = right ? r.x : r.x2, kv = v ? Math.abs(v.outer - nx) / 2 : 0;
+      const pre = v ? `M${nx},${r.cy} C${nx - dir * kv},${r.cy} ${v.outer + dir * kv},${cy} ${v.outer},${cy} L${faceX},${cy}` : `M${faceX},${cy}`;
+      const post = v ? ` L${v.outer},${cy} C${v.outer + dir * kv},${cy} ${nx - dir * kv},${r.cy} ${nx},${r.cy}` : '';
       const d = outbound
-        ? `M${p.x},${p.y} C${p.x + dir * k},${p.y} ${S.x - dir * k},${S.y} ${S.x},${S.y} L${faceX},${r.cy}`
-        : `M${faceX},${r.cy} L${S.x},${S.y} C${S.x - dir * k},${S.y} ${p.x + dir * k},${p.y} ${p.x},${p.y}`;
+        ? `M${p.x},${p.y} C${p.x + dir * k},${p.y} ${S.x - dir * k},${S.y} ${S.x},${S.y} L${faceX},${cy}${post}`
+        : `${pre} L${S.x},${S.y} C${S.x - dir * k},${S.y} ${p.x + dir * k},${p.y} ${p.x},${p.y}`;
       edges.push({
         id: `out${l.i}`, l, inner: false, scale: 1.1, d, arrow: outbound,
-        tail: outbound ? [S, { x: faceX, y: r.cy }] : null,
+        tail: outbound ? (v ? [{ x: nx - dir * 10, y: r.cy }, { x: nx, y: r.cy }] : [S, { x: faceX, y: cy }]) : null,
         portArrow: outbound ? null : [{ x: p.x + dir * 10, y: p.y }, p],
         source: outbound ? svc.id : ext, target: outbound ? ext : svc.id,
-        label: l.label ? { x: (S.x + faceX) / 2, y: r.cy + dy } : null,
+        label: l.label ? { x: (S.x + faceX) / 2, y: cy + dy } : null,
       });
     } else if (!isComp(l.from) && !isComp(l.to)) {
       if (l.from === svc.id || l.to === svc.id) {
@@ -496,7 +541,7 @@ export async function buildGeometry(model) {
         const ra = rect[l.from], rb = rect[l.to];
         if (!ra || !rb) continue;
         let d, tail, label;
-        if (!(ra.x < rb.x2 && rb.x < ra.x2)) {
+        if (place[l.from]?.side !== place[l.to]?.side) {
           // Neighbours on opposite sides: round the box above or below it, not through it.
           // Above or below, whichever line crosses fewer nodes (identity providers sit above); ties go to the nearer side.
           const crowd = y => Object.entries(rect).filter(([id, q]) => id !== l.from && id !== l.to && q.x !== undefined && q.y < y + 34 && q.y2 > y - 34).length
@@ -510,10 +555,12 @@ export async function buildGeometry(model) {
           edges.push({ id: `out${l.i}`, l, inner: false, scale: 1.1, arrow: true, d: roundedPath(pts, 24), tail: pts.slice(-2), source: l.from, target: l.to, label: l.label ? { x: box.cx, y } : null });
           continue;
         }
+        const stacked = !(ra.x2 <= rb.x || rb.x2 <= ra.x) && (ra.y2 <= rb.y || rb.y2 <= ra.y);
         const down = ra.y2 <= rb.y;
         const lo = down ? ra.y2 : rb.y2, hi = down ? rb.y : ra.y;
-        const blocked = (ra.y2 <= rb.y || rb.y2 <= ra.y) && Object.entries(rect).some(([id, q]) => id !== l.from && id !== l.to && q.x !== undefined
-          && q.x < Math.min(ra.x2, rb.x2) && q.x2 > Math.max(ra.x, rb.x) && q.y < hi && q.y2 > lo);
+        const between = !stacked ? [] : Object.entries(rect).filter(([id, q]) => id !== l.from && id !== l.to && q.x !== undefined
+          && q.x < Math.min(ra.x2, rb.x2) && q.x2 > Math.max(ra.x, rb.x) && q.y < hi && q.y2 > lo).map(([, q]) => q);
+        const blocked = between.length > 0;
         if (blocked) {
           // Other nodes sit between them in the column: go round on the side away from the box.
           const out = ra.cx < box.cx ? -1 : 1;
@@ -521,13 +568,15 @@ export async function buildGeometry(model) {
           const lo2 = Math.min(ra.cy, rb.cy), hi2 = Math.max(ra.cy, rb.cy);
           const lane = around.filter(a => a.out === out && a.lo < hi2 && a.hi > lo2).length;
           around.push({ out, lo: lo2, hi: hi2 });
-          const x = (out < 0 ? Math.min(ra.x, rb.x) - 46 : Math.max(ra.x2, rb.x2) + 46) + out * lane * 18;
+          // Clear the wider of the two ends and of the nodes between them.
+          const all = [ra, rb, ...between];
+          const x = (out < 0 ? Math.min(...all.map(q => q.x)) - 46 : Math.max(...all.map(q => q.x2)) + 46) + out * lane * 18;
           const A = { x: out < 0 ? ra.x : ra.x2, y: ra.cy + lane * 10 }, B = { x: out < 0 ? rb.x : rb.x2, y: rb.cy + lane * 10 };
           const dy = Math.sign(B.y - A.y) * 24;
           d = `M${A.x},${A.y} H${x - out * 24} Q${x},${A.y} ${x},${A.y + dy} V${B.y - dy} Q${x},${B.y} ${x - out * 24},${B.y} H${B.x}`;
           tail = [{ x: B.x + out * 10, y: B.y }, B];
           label = { x: x + out * (labelW(l) / 2 - 12), y: (A.y + B.y) / 2 + lane * 34 };
-        } else if (ra.y2 <= rb.y || rb.y2 <= ra.y) {
+        } else if (stacked) {
           const x = (Math.max(ra.x, rb.x) + Math.min(ra.x2, rb.x2)) / 2;
           const A = { x, y: down ? ra.y2 : ra.y }, B = { x, y: down ? rb.y : rb.y2 };
           d = `M${A.x},${A.y} L${B.x},${B.y}`;
@@ -540,6 +589,16 @@ export async function buildGeometry(model) {
           d = `M${A.x},${A.y} C${A.x + k},${A.y} ${B.x - k},${B.y} ${B.x},${B.y}`;
           tail = [{ x: B.x - Math.sign(k) * 10, y: B.y }, B];
           label = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 + pairDy(l) };
+          // Between columns the label sits by the inner node (a queue has few writers, a producer may write to many).
+          const pa = place[l.from], pb = place[l.to];
+          if (pa && pb && pa.col !== pb.col) {
+            const outer = pa.col < pb.col ? A : B, sgn = ltr === (outer === A) ? 1 : -1;
+            // Labels of all such links at one node stack in the order of the nodes they lead to.
+            const o = outer === A ? l.from : l.to, other = m => (m.from === o ? m.to : m.from);
+            const ls = links.filter(m => m.label && (m.from === o || m.to === o) && place[other(m)] && place[other(m)].col !== place[o].col)
+              .sort((m, n) => rect[other(m)].y - rect[other(n)].y);
+            label = { x: outer.x + sgn * (labelW(l) / 2 + 16), y: outer.y + (ls.indexOf(l) - (ls.length - 1) / 2) * 30 };
+          }
         }
         edges.push({ id: `out${l.i}`, l, inner: false, scale: 1.1, arrow: true, d, tail, source: l.from, target: l.to, label: l.label ? label : null });
       }

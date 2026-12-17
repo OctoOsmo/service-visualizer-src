@@ -194,7 +194,7 @@ The server builds `models/<service>.json` from the `.c4` files on request (re-pa
 show up on reload.
 A real `models/<name>.json` file, if present, is served as is.
 
-The layout of the components is computed by ELK (layered); externals are placed in columns around the box.
+The layout of the components is computed by ELK (layered); externals are placed in columns around the box. Left to right the map reads producers, the queues they write to, the service, then its outputs (queues, APIs, databases); systems reached only through another external sit a column further out.
 `models/order-service.c4` is a made-up example (the order service of an online bookshop) and the reference model the
 skills follow.
 

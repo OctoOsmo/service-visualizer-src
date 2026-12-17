@@ -41,9 +41,26 @@ fun interface FlowSortListener {
     }
 }
 
+/** Where dots run along the links of the map and the trace; [id] is the viewer's `dots` value. */
+enum class LinkMotion(val id: String, val title: String) {
+    PICKED("picked", "On what is picked or hovered"),
+    ALL("all", "On every link while nothing is picked"),
+    OFF("off", "Off"),
+}
+
+/** Tells the open map and trace that the animation settings changed. */
+fun interface MotionListener {
+    fun changed()
+
+    companion object {
+        @Topic.AppLevel
+        val TOPIC = Topic(MotionListener::class.java)
+    }
+}
+
 /**
  * The agent (which one, whether to ask, its command and extra arguments), the prompts it gets (blank means the default),
- * whether Code Check follows code changes and the viewer's flow order.
+ * whether Code Check follows code changes, the viewer's flow order and its animation.
  */
 @State(name = "ServiceVisualizerAgent", storages = [Storage("service-visualizer.xml")])
 class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
@@ -56,6 +73,8 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
         var args by map<String, String>()
         var autoCheck by property(true)
         var flowSort by string()
+        var linkMotion by string()
+        var fly by property(true)
 
         /** A change inside one of the maps, which the map properties do not count themselves. */
         fun changed() = incrementModificationCount()
@@ -83,6 +102,31 @@ class AgentSettings : SimplePersistentStateComponent<AgentSettings.S>(S()) {
             state.flowSort = value.id
             ApplicationManager.getApplication().messageBus.syncPublisher(FlowSortListener.TOPIC).changed(value)
         }
+
+    var linkMotion: LinkMotion
+        get() = LinkMotion.entries.firstOrNull { it.id == state.linkMotion } ?: LinkMotion.PICKED
+        set(value) {
+            if (value == linkMotion) return
+            state.linkMotion = value.id
+            motionChanged()
+        }
+
+    /** Zooming to a level or a component of the map flies there smoothly; off: it jumps. */
+    var fly: Boolean
+        get() = state.fly
+        set(value) {
+            if (value == fly) return
+            state.fly = value
+            motionChanged()
+        }
+
+    private fun motionChanged() = ApplicationManager.getApplication().messageBus.syncPublisher(MotionListener.TOPIC).changed()
+
+    /** The animation settings in a viewer page's address. */
+    val motionQuery get() = "dots=${linkMotion.id}&fly=${if (fly) 1 else 0}"
+
+    /** Hands the animation settings to a viewer page that is already open. */
+    val motionJs get() = "window.__svMotion = {dots: '${linkMotion.id}', fly: $fly}; dispatchEvent(new Event('sv-motion'));"
 
     /** The agent's command when it is not on the PATH; blank: look it up. */
     fun path(cli: Agent.Cli): String = state.paths[cli.name].orEmpty()
@@ -193,6 +237,16 @@ class AgentConfigurable : BoundConfigurable("Service Visualizer") {
                 comboBox(FlowSort.entries, textListCellRenderer { it?.title })
                     .bindItem({ settings.flowSort }, { settings.flowSort = it ?: FlowSort.NAME })
                     .comment("Unused flows go last, except in .c4 file order. Applies to the flow list and the number keys.")
+            }
+        }
+        group("Animation") {
+            row("Moving dots on links:") {
+                comboBox(LinkMotion.entries, textListCellRenderer { it?.title })
+                    .bindItem({ settings.linkMotion }, { settings.linkMotion = it ?: LinkMotion.PICKED })
+                    .comment("On the service map and in Flow Trace; queues' moving dashes follow it. Every link moving costs more CPU on a large map.")
+            }
+            row {
+                checkBox("Fly smoothly when zooming to a level or a component").bindSelected(settings::fly)
             }
         }
         group("Code Check") {

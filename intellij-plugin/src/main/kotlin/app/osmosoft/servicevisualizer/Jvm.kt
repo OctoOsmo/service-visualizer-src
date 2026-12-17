@@ -28,7 +28,7 @@ import org.jetbrains.uast.toUElementOfType
  */
 internal object Jvm {
     /** Frameworks the flow runs through but that are not the service's own code, even when their sources are in the project. */
-    val FRAMEWORKS = listOf("java.", "javax.", "jakarta.", "kotlin.", "kotlinx.", "org.springframework.", "okhttp3.", "org.jooq.")
+    val FRAMEWORKS = listOf("java.", "javax.", "jakarta.", "kotlin.", "kotlinx.", "org.springframework.", "okhttp3.", "org.jooq.", "software.amazon.awssdk.", "com.amazonaws.")
 
     const val REQUEST_MAPPING = "org.springframework.web.bind.annotation.RequestMapping"
     val CONTROLLERS = listOf("org.springframework.web.bind.annotation.RestController", "org.springframework.stereotype.Controller")

@@ -327,6 +327,11 @@ class JvmFlowTracer : FlowTracer {
         if (m.name == "onMessage" && cls?.let { c -> MESSAGE_LISTENERS.any { InheritanceUtil.isInheritor(c, it) } } == true) {
             return "JMS ${cls.name}" to "jms"
         }
+        // An AWS Lambda function: its handler, named with what triggers it (the event type it takes).
+        if (m.name == "handleRequest" && m.uastBody != null && cls?.let { c -> LAMBDA_HANDLERS.any { InheritanceUtil.isInheritor(c, it) } } == true) {
+            val event = m.javaPsi.parameterList.parameters.firstOrNull()?.type?.presentableText?.substringBefore('<').orEmpty()
+            return "Lambda ${cls.name}" + (LAMBDA_EVENTS[event]?.let { " · $it" } ?: "") to "lambda"
+        }
         return null
     }
 
@@ -493,6 +498,7 @@ class JvmFlowTracer : FlowTracer {
                 return true
             }
             if (inProject(project, cls)) return false
+            val aws = awsService(cls, target)
             when {
                 qn in JMS_TEMPLATES && target.name in JMS_SENDS -> {
                     val dest = firstArg?.evaluate() as? String
@@ -521,6 +527,11 @@ class JvmFlowTracer : FlowTracer {
                 qn in DATABASE -> {
                     val db = database()
                     if (!repeated(owner, db.id, caller)) db.op(target.name, step(owner, db.id, target.name, "sql", depth + 1, site, caller, null, target))
+                }
+                aws != null -> {
+                    val (label, kind, type) = aws
+                    val out = external("aws:$label", label, kind)
+                    if (!repeated(owner, out.id, caller)) out.op(target.name, step(owner, out.id, target.name, type, depth + 1, site, caller, null, target))
                 }
                 else -> return false
             }
@@ -607,6 +618,36 @@ class JvmFlowTracer : FlowTracer {
         const val JMS_LISTENER = "org.springframework.jms.annotation.JmsListener"
         const val SPRING_DATA_REPOSITORY = "org.springframework.data.repository.Repository"
         val MESSAGE_LISTENERS = listOf("jakarta.jms.MessageListener", "javax.jms.MessageListener", "org.springframework.jms.listener.SessionAwareMessageListener")
+        /** The AWS service [target] of an AWS SDK client ([cls]) calls, as in [AWS_SERVICES]; null for anything else. */
+        fun awsService(cls: PsiClass, target: PsiMethod): Triple<String, String, String>? {
+            val qn = cls.qualifiedName ?: return null
+            val name = cls.name.orEmpty()
+            if (target.name in AWS_LOCAL) return null
+            val pkg = Regex("^(?:software\\.amazon\\.awssdk|com\\.amazonaws)\\.services\\.([a-z0-9]+)\\.[A-Z]\\w*$").find(qn)?.groupValues?.get(1)
+                ?.takeIf { name.endsWith("Client") || name.startsWith("Amazon") }
+                ?: "dynamodb".takeIf { qn.startsWith("software.amazon.awssdk.enhanced.dynamodb.") && name.startsWith("DynamoDb") && name != "DynamoDbBean" }
+                ?: "dynamodbv2".takeIf { qn.startsWith("com.amazonaws.services.dynamodbv2.datamodeling.DynamoDBMapper") }
+                ?: return null
+            return AWS_SERVICES[pkg] ?: Triple(pkg.replaceFirstChar { it.uppercase() }, "system", "http")
+        }
+
+        val LAMBDA_HANDLERS = listOf("com.amazonaws.services.lambda.runtime.RequestHandler", "com.amazonaws.services.lambda.runtime.RequestStreamHandler")
+        /** What triggers a Lambda, by the event type its handler takes. */
+        val LAMBDA_EVENTS = mapOf(
+            "APIGatewayProxyRequestEvent" to "API Gateway", "APIGatewayV2HTTPEvent" to "API Gateway", "APIGatewayV2ProxyRequestEvent" to "API Gateway",
+            "SQSEvent" to "SQS", "SNSEvent" to "SNS", "DynamodbEvent" to "DynamoDB stream", "ScheduledEvent" to "schedule",
+            "S3Event" to "S3", "KinesisEvent" to "Kinesis", "ApplicationLoadBalancerRequestEvent" to "load balancer",
+        )
+        /** AWS SDK services by their package name: what the trace shows them as, and how it calls them. */
+        val AWS_SERVICES = mapOf(
+            "dynamodb" to Triple("DynamoDB", "database", "sql"), "dynamodbv2" to Triple("DynamoDB", "database", "sql"),
+            "sqs" to Triple("SQS", "queue", "jms"), "sns" to Triple("SNS", "queue", "jms"),
+            "s3" to Triple("S3", "system", "http"), "cloudwatch" to Triple("CloudWatch", "system", "http"),
+            "secretsmanager" to Triple("Secrets Manager", "system", "http"), "ssm" to Triple("SSM Parameter Store", "system", "http"),
+            "kinesis" to Triple("Kinesis", "queue", "jms"), "eventbridge" to Triple("EventBridge", "queue", "jms"),
+        )
+        /** Methods of AWS SDK clients that do not call AWS. */
+        val AWS_LOCAL = setOf("close", "builder", "create", "serviceName", "serviceClientConfiguration", "utilities", "table", "index", "waiter", "tableSchema", "tableName")
         val HTTP_INTERFACES = listOf("org.springframework.cloud.openfeign.FeignClient", "org.springframework.web.service.annotation.HttpExchange")
         val JMS_TEMPLATES = setOf(
             "org.springframework.jms.core.JmsTemplate", "org.springframework.jms.core.JmsMessagingTemplate",
@@ -766,6 +807,7 @@ class JvmFlowTracer : FlowTracer {
             Jvm.CONTROLLERS.any { cls.hasAnnotation(it) } -> "controller"
             cls.methods.any { it.hasAnnotation(JMS_LISTENER) } || MESSAGE_LISTENERS.any { InheritanceUtil.isInheritor(cls, it) } -> "listener"
             cls.methods.any { it.hasAnnotation(SCHEDULED) } -> "scheduler"
+            LAMBDA_HANDLERS.any { InheritanceUtil.isInheritor(cls, it) } -> "lambda"
             InheritanceUtil.isInheritor(cls, SPRING_DATA_REPOSITORY) || cls.hasAnnotation("org.springframework.stereotype.Repository") -> "repository"
             HTTP_INTERFACES.any { cls.hasAnnotation(it) } -> "client"
             cls.hasAnnotation("org.springframework.stereotype.Service") -> "service"

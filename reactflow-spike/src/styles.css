@@ -29,6 +29,9 @@ html, body, #root { margin: 0; height: 100%; overflow: hidden; background: var(-
 .react-flow__edge .halo { stroke: var(--flow); opacity: 0; transition: opacity .3s; }
 /* Every marching dash repaints the map each frame, so only the links in focus march: the flow's or the hovered ones. */
 .flowing .t-jms.on .main, .hovering .t-jms.rel .main { animation: march 1.1s linear infinite; }
+.moving-all:not(.flowing):not(.hovering) .t-jms .main { animation: march 1.1s linear infinite; }
+/* Animation off in the plugin's settings: queues' dashes stand still (the dots are not drawn at all). */
+.still .react-flow__edge .main { animation: none !important; }
 @keyframes march { to { stroke-dashoffset: calc(-34 * var(--u, 1)); } }
 .march { animation: march 1.1s linear infinite; }
 /* A wide translucent stroke as the glow: a drop-shadow filter per particle costs a filter pass every frame. */

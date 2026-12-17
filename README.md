@@ -84,7 +84,7 @@ The plugin also uses the IDE's code analysis (Java/Spring, when the Java plugin 
 - **Reload from Files** (title bar) — reads the `.c4` files again, for changes the IDE did not notice (e.g. made outside it).
 - **Open in Browser** (title bar) — opens the diagram in the plugin's local viewer; on the Flow Trace tab, the trace
   shown, carried in the link after `#trace=` (gzip, base64url; the browser does not send the fragment to the server).
-- **Settings…** (gear in the title bar) — opens *Settings | Tools | Service Visualizer*: agent, its command and arguments, prompts, skills and Code Check.
+- **Settings…** (gear in the title bar) — opens *Settings | Tools | Service Visualizer*: agent, its command and arguments, prompts, skills, animation (moving dots on links: on what is picked, on every link or off; smooth zoom) and Code Check.
 
 ### Requirements
 

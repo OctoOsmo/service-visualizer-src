@@ -17,6 +17,7 @@ export const KIND = {
   listener: { tag: 'JMS LISTENER', color: '#34d399' },
   sender: { tag: 'JMS SENDER', color: '#34d399' },
   scheduler: { tag: 'SCHEDULER', color: '#fbbf24' },
+  lambda: { tag: 'LAMBDA HANDLER', color: '#fb923c' },
   client: { tag: 'HTTP CLIENT', color: '#60a5fa' },
   repository: { tag: 'REPOSITORY', color: '#a78bfa' },
   system: { tag: 'SYSTEM', color: '#60a5fa', fill: '#0f1b33' },

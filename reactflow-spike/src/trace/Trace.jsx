@@ -5,6 +5,7 @@ import { Background, BaseEdge, Handle, Position, ReactFlow, useReactFlow } from 
 import { KIND, TYPE } from '../theme.js';
 import { CARD, TAGS, layout, stepsText } from './layout.js';
 import { mapGestures } from '../wheel.js';
+import { useMotion } from '../motion.js';
 
 const ZOOM = { min: 0.05, max: 3 };
 const open = (file, offset) => file && window.svIdeOpen?.(JSON.stringify({ file, offset }));
@@ -92,7 +93,7 @@ const FrameNode = ({ data: { f, title } }) => (
   </div>
 );
 
-function LinkEdge({ data: { l, sel } }) {
+function LinkEdge({ data: { l, sel, motion } }) {
   const pts = l.points;
   if (!pts?.length) return null;
   const t = TYPE[linkType(l.type)];
@@ -113,7 +114,8 @@ function LinkEdge({ data: { l, sel } }) {
   // A picked step runs one way, or both when it answers; otherwise the link answers if any of its calls does.
   const step = sel.stepObj && l.steps.includes(sel.stepObj.n) ? sel.stepObj : null;
   const back = step ? step.returns : l.returns;
-  const moving = !sel.focus || on;
+  // As on the map: the links of what is picked or hovered run; every link while nothing is, if so set in the plugin.
+  const moving = motion.dots !== 'off' && (on || (motion.dots === 'all' && !sel.focus));
   return (
     <g className={`link${on ? ' on' : ''}`} style={{ '--dim': dim ? 0.16 : 1 }}>
       <path d={d} fill="none" stroke="transparent" strokeWidth={16} className="hit" />
@@ -162,7 +164,7 @@ function Section({ title, steps, ...p }) {
   );
 }
 
-const KIND_TEXT = { controller: 'Entry point of the service', listener: 'Listens to messages', scheduler: 'Runs on a timer',
+const KIND_TEXT = { controller: 'Entry point of the service', listener: 'Listens to messages', scheduler: 'Runs on a timer', lambda: 'AWS Lambda handler, runs on an event',
   repository: 'Reads and writes the database', client: 'Calls another system', service: 'Business logic', component: 'Spring component', class: 'Class' };
 
 function NodeDetails({ n, t, ...p }) {
@@ -290,6 +292,7 @@ export default function Trace() {
   const [step, setStep] = useState(null);
   // A picked class or system ({node}) or link ({link}); a step is picked with setStep.
   const [pick, setPick] = useState(null);
+  const motion = useMotion();
   const [hover, setHoverNow] = useState(null);
   // Leaving a card for the gap next to it and coming back must not blink the whole diagram.
   const hoverTimer = useRef(0);
@@ -381,9 +384,9 @@ export default function Trace() {
     if (lay.frame) nodes.push({ id: 'frame', type: 'frame', position: { x: lay.frame.x, y: lay.frame.y }, data: { f: lay.frame, title: 'this service' }, selectable: false, draggable: false, zIndex: -1 });
     nodes.push({ id: 'trigger', type: 'trigger', position: { x: lay.trigger.x, y: lay.trigger.y }, data: { t: lay.trigger, sel }, draggable: false });
     for (const c of lay.cards) nodes.push({ id: c.n.id, type: c.n.external ? 'ext' : 'card', position: { x: c.x, y: c.y }, data: { c, sel, focus: t.focus, onStep: chooseStep, onNode: id => { setStep(null); setPick({ node: id }); } }, draggable: false });
-    const edges = lay.links.map(l => ({ id: l.id, source: l.from, target: l.to, type: 'link', data: { l, sel }, zIndex: sel.links.has(l.id) ? 2 : 1 }));
+    const edges = lay.links.map(l => ({ id: l.id, source: l.from, target: l.to, type: 'link', data: { l, sel, motion }, zIndex: sel.links.has(l.id) ? 2 : 1 }));
     return { nodes, edges, entry };
-  }, [lay, sel]);
+  }, [lay, sel, motion]);
 
   const pub = window.__svPublished;
   if (t?.error && t.published) return <div className="empty"><b>No trace to show</b><p>{t.error}</p><p><a href="./">← Service map</a></p></div>;

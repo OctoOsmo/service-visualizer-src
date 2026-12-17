@@ -135,9 +135,13 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
                 }, { project.isDisposed })
             }
         }, browser.cefBrowser)
-        browser.loadURL("${server.base}trace.html?ide=1")
+        browser.loadURL("${server.base}trace.html?ide=1&${AgentSettings.get().motionQuery}")
+        ApplicationManager.getApplication().messageBus.connect(parent).subscribe(MotionListener.TOPIC, MotionListener {
+            browser.cefBrowser.executeJavaScript(AgentSettings.get().motionJs, browser.cefBrowser.url, 0)
+        })
 
-        val controls = listOf<AnAction>(EntryCombo(), StepFlowAction(-1), StepFlowAction(1), GroupByFlowAction(), TraceCaretAction(), RefreshAction(), SaveTracesAction())
+        // The picker goes last: its width follows the flow's name, and the buttons must not move when it changes.
+        val controls = listOf<AnAction>(GroupByFlowAction(), TraceCaretAction(), RefreshAction(), SaveTracesAction(), StepFlowAction(-1), StepFlowAction(1), EntryCombo())
         val toolbar = ActionManager.getInstance().createActionToolbar("ServiceDiagramFlowTrace", DefaultActionGroup(controls), true)
         toolbar.targetComponent = this
         toolbar.layoutStrategy = ToolbarLayoutStrategy.WRAP_STRATEGY
@@ -609,14 +613,15 @@ internal class FlowTracePanel(private val project: Project, private val toolWind
         private const val GONE = """{"gone":true}"""
         private const val BY_FLOW_KEY = "app.osmosoft.service-visualizer.flowTrace.byFlow"
         /** Which entry a method's whole flow is shown from first, after those that start a business flow. */
-        private val ENTRY_ORDER = listOf("http", "jms", "timer", "handler", "method")
-        private val KIND_TITLES = mapOf("http" to "HTTP endpoints", "jms" to "JMS listeners", "timer" to "Timers", "handler" to "Handlers", "method" to "Methods")
+        private val ENTRY_ORDER = listOf("http", "lambda", "jms", "timer", "handler", "method")
+        private val KIND_TITLES = mapOf("http" to "HTTP endpoints", "lambda" to "Lambda functions", "jms" to "JMS listeners", "timer" to "Timers", "handler" to "Handlers", "method" to "Methods")
 
         fun icon(kind: String) = when (kind) {
             "http" -> AllIcons.Nodes.Controller
             "jms" -> AllIcons.Nodes.Interface
             "timer" -> AllIcons.Actions.StartDebugger
             "handler" -> AllIcons.Nodes.Lambda
+            "lambda" -> AllIcons.Nodes.Function
             else -> AllIcons.Nodes.Method
         }
 

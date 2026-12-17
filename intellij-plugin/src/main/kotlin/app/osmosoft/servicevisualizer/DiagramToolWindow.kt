@@ -216,6 +216,9 @@ private class DiagramPanel(private val project: Project, private val toolWindow:
         }
         ApplicationManager.getApplication().messageBus.connect(parent)
             .subscribe(FlowSortListener.TOPIC, FlowSortListener { command("{type:'sort',by:'${it.id}'}") })
+        ApplicationManager.getApplication().messageBus.connect(parent).subscribe(MotionListener.TOPIC, MotionListener {
+            browser.cefBrowser.executeJavaScript(AgentSettings.get().motionJs, browser.cefBrowser.url, 0)
+        })
         bridge.addHandler { json ->
             val s = runCatching { Gson().fromJson(json, ViewerState::class.java) }.getOrNull()
             ApplicationManager.getApplication().invokeLater({ showState(s) }, { project.isDisposed })
@@ -310,7 +313,7 @@ private class DiagramPanel(private val project: Project, private val toolWindow:
     }
 
     private fun viewerUrl(name: String) =
-        "${diagrams.server.modelUrl(name)}&ide=1&legend=${if (props.getBoolean(LEGEND_KEY)) 1 else 0}&map=${if (props.getBoolean(MAP_KEY)) 1 else 0}&sort=${AgentSettings.get().flowSort.id}"
+        "${diagrams.server.modelUrl(name)}&ide=1&legend=${if (props.getBoolean(LEGEND_KEY)) 1 else 0}&map=${if (props.getBoolean(MAP_KEY)) 1 else 0}&sort=${AgentSettings.get().flowSort.id}&${AgentSettings.get().motionQuery}"
 
     private fun viewerActions(): List<AnAction> = listOf(
         ServiceCombo(),

@@ -7,6 +7,7 @@ import { ServicePicker } from './picker.jsx';
 import { mapGestures } from './wheel.js';
 import { FLOW_SORTS, FlowBar, sortFlows, stepFlow } from './flows.jsx';
 import { BG, DEAD, KIND, TYPE, applyZoom, clamp, smooth } from './theme.js';
+import { motionClass, useMotion } from './motion.js';
 
 const nodeTypes = { box: BoxNode, comp: ComponentNode, ext: ExternalNode, overlay: OverlayNode, grp: GroupNode, cover: GroupCoverNode };
 const edgeTypes = { geo: GeoEdge };
@@ -47,6 +48,9 @@ export default function App() {
   // Number keys, [ / ], the IDE's flow list and the panels all follow this order.
   const model = useMemo(() => loadedModel && { ...loadedModel, flows: sortFlows(loadedModel.flows, flowSort) }, [loadedModel, flowSort]);
   const [geo, setGeo] = useState(null);
+  const motion = useMotion();
+  const motionRef = useRef(motion);
+  motionRef.current = motion;
   const [error, setError] = useState(null);
   const [flow, setFlowId] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -160,7 +164,7 @@ export default function App() {
     const to = { cx, cy, lk: Math.log(clamp(k, min, max)) };
     const t0 = performance.now();
     const step = now => {
-      const e = ease(Math.min(1, (now - t0) / ms));
+      const e = ms > 0 && motionRef.current.fly ? ease(Math.min(1, (now - t0) / ms)) : 1;
       const kk = Math.exp(from.lk + (to.lk - from.lk) * e);
       rf.setViewport({ x: sx - (from.cx + (to.cx - from.cx) * e) * kk, y: sy - (from.cy + (to.cy - from.cy) * e) * kk, zoom: kk });
       if (e < 1) anim.current = requestAnimationFrame(step);
@@ -420,14 +424,14 @@ export default function App() {
       target: g.target,
       type: 'geo',
       zIndex: g.inner ? 2 : 1,
-      data: { g, s, hot: flowLinks.includes(g.l) && flowDirs(model.flows.find(f => f.id === flow), g.l) },
+      data: { g, s, hot: motion.dots !== 'off' && (flowLinks.includes(g.l) ? flowDirs(model.flows.find(f => f.id === flow), g.l) : !flow && motion.dots === 'all' && [false]) },
       className: edgeCls(g),
     }));
     // Outer-edge labels come after every outer line (same z-index, later in order), so no line crosses a pill.
     for (const g of geo.edges.filter(x => !x.inner && x.label))
       edges.push({ id: `${g.id}:label`, source: g.source, target: g.target, type: 'geo', zIndex: 1, data: { g, s, labelOnly: true }, className: edgeCls(g) });
     return { nodes, edges };
-  }, [geo, flow, hover, selected]);
+  }, [geo, flow, hover, selected, motion]);
 
   const onNodeClick = useCallback((e, n) => {
     if (n.id === '__overlay') flyToLevel(2);
@@ -466,7 +470,7 @@ export default function App() {
   const activeFlow = model?.flows.find(f => f.id === flow);
 
   return (
-    <div ref={wrapRef} className={`app${IDE ? ' ide' : ''}${flow ? ' flowing' : ''}${hover ? ' hovering' : ''}${panel ? ' panel-open' : ''}`} style={{ '--flow': activeFlow?.color, '--legend-clear': `${cornerBottom}px` }} onDoubleClick={onDoubleClick}>
+    <div ref={wrapRef} className={`app${IDE ? ' ide' : ''}${flow ? ' flowing' : ''}${hover ? ' hovering' : ''}${panel ? ' panel-open' : ''}${motionClass(motion)}`} style={{ '--flow': activeFlow?.color, '--legend-clear': `${cornerBottom}px` }} onDoubleClick={onDoubleClick}>
       {geo && (
         <ReactFlow
           nodes={nodes}

@@ -36,6 +36,7 @@ const triggerOf = (t, entry) => {
   if (/^(GET|POST|PUT|DELETE|PATCH|ANY) /.test(label)) return { kind: 'http', tag: 'HTTP REQUEST', label };
   if (label.startsWith('JMS ')) return { kind: 'queue', tag: 'JMS MESSAGE', label: label.slice(4) };
   if (label.startsWith('Timer ')) return { kind: 'timer', tag: 'TIMER', label: label.slice(6) };
+  if (label.startsWith('Lambda ')) return { kind: 'lambda', tag: 'LAMBDA EVENT', label: label.slice(7) };
   return { kind: 'call', tag: 'CALL', label };
 };
 
@@ -60,7 +61,7 @@ export async function layout(t) {
     if (returns) l.returns = true;
   };
   // An HTTP request is answered; a message or a timer is not.
-  if (entry) add('trigger', entry.id, trigger.kind === 'queue' ? 'jms' : trigger.kind === 'timer' ? 'schedule' : trigger.kind === 'http' ? 'http' : 'call', null, trigger.kind === 'http' || trigger.kind === 'call');
+  if (entry) add('trigger', entry.id, trigger.kind === 'queue' ? 'jms' : trigger.kind === 'timer' ? 'schedule' : trigger.kind === 'http' ? 'http' : 'call', null, trigger.kind === 'http' || trigger.kind === 'call' || trigger.kind === 'lambda');
   for (const s of t.steps) add(s.from, s.to, s.type, s.n, s.returns);
 
   const graph = {

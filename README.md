@@ -169,7 +169,8 @@ Conventions the viewer reads (`lib/c4-model.mjs` converts the model into the JSO
 - Relationship kind is the link type: `http | jms | sql | call | schedule | auth`. Tag `#authenticated` marks a call that
   carries a token. `auth` links connect an identity provider and the service itself: `idp -> service` checks callers,
   `service -> idp` issues tokens for outbound calls. With several providers in one direction, a call names its own
-  with `metadata { idp '<id>' }`. `jms` between two components is a queue inside the service.
+  with `metadata { idp '<id>' }`; a call checked without a provider (signature, API key) names its scheme with
+  `metadata { auth 'HMAC signature' }`. `jms` between two components is a queue inside the service.
 - Every `dynamic view` that touches the service is a flow: step titles are the steps, step `notes` add detail, and the
   relationships behind the steps are highlighted.
 - Tag `#dead` on an element, relationship or dynamic view marks code that never runs; a flow through a `#dead`

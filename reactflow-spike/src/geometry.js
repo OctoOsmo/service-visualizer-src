@@ -87,7 +87,7 @@ export async function buildGeometry(model) {
     const l = links.find(x => x.type === 'auth' && (dir === 'in' ? x.to === svc.id : x.from === svc.id));
     return nodeById[l ? (dir === 'in' ? l.from : l.to) : idps[0]?.id]?.label || 'Auth';
   };
-  const idpOf = l => (nodeById[l.idp]?.kind === 'idp' ? nodeById[l.idp].label : idpFor(isComp(l.to) ? 'in' : 'out'));
+  const idpOf = l => l.scheme || (nodeById[l.idp]?.kind === 'idp' ? nodeById[l.idp].label : idpFor(isComp(l.to) ? 'in' : 'out'));
   const authOf = {}; // component -> idp names on its authenticated calls
   for (const l of links.filter(x => x.auth)) for (const c of [l.from, l.to].filter(isComp)) (authOf[c] = authOf[c] || new Set()).add(idpOf(l));
   const idpNames = idps.map(n => n.label).join(', ') || 'identity provider';
@@ -339,6 +339,14 @@ export async function buildGeometry(model) {
       place[ext].ys.push(port[l.i].y);
     }
   }
+  // A link to the service box itself (not to a component) from anything but an identity provider: the neighbour still
+  // gets a column, level with the middle of the box.
+  for (const l of links) {
+    const ext = l.to === svc.id ? l.from : l.from === svc.id ? l.to : null;
+    if (!ext || !nodeById[ext] || nodeById[ext].kind === 'idp') continue;
+    place[ext] = place[ext] || { side: sideOf[ext] || (l.to === svc.id ? -1 : 1), col: 1, ys: [], loose: true };
+    place[ext].ys.push(box.y + box.h / 2);
+  }
   // Left to right the map reads producers, the queues they write to, the service. So where queues feed the service,
   // the systems calling it from that side sit a column further out and their own calls pass through a gap among the queues.
   const via = {};
@@ -410,7 +418,7 @@ export async function buildGeometry(model) {
       // Links into the column: from the box (col 1) or from the column before it.
       const inner = (l, n) => {
         const o = l.from === n.id ? l.to : l.to === n.id ? l.from : null;
-        return o !== null && (col === 1 ? l.i in port : place[o]?.col === col - 1 && place[o].side === side);
+        return o !== null && (col === 1 ? l.i in port || o === svc.id : place[o]?.col === col - 1 && place[o].side === side);
       };
       // Beyond col 1 the gap also holds labels of links routed round the column before it.
       const prev = col > 1 ? (columns[`${side}:${col - 1}`] || []).map(n => n.id) : [];
@@ -435,18 +443,34 @@ export async function buildGeometry(model) {
         const ys = links.filter(l => inner(l, n)).map(l => rect[l.from === n.id ? l.to : l.from]).map(r => r.y + r.h / 2);
         rect[n.id].want = ys.reduce((a, b) => a + b, 0) / ys.length;
       }
-      nodes.sort((a, b) => rect[a.id].want - rect[b.id].want);
+      // Nodes linked only to the box itself have no port to be level with: they take the free gap nearest the box's
+      // middle afterwards instead of pushing the others off their ports.
+      const loose = nodes.some(n => !place[n.id].loose) ? nodes.filter(n => place[n.id].loose) : [];
+      const fixed = nodes.filter(n => !loose.includes(n)).sort((a, b) => rect[a.id].want - rect[b.id].want);
+      const padOf = n => Math.max(0, ((stackH[n.id] || 0) - rect[n.id].h) / 2);
       let y = -Infinity;
       // A node takes the height of its label stack too, so stacks of neighbouring nodes do not meet.
-      nodes.forEach((n, k) => {
-        const r = rect[n.id], pad = Math.max(0, ((stackH[n.id] || 0) - r.h) / 2);
+      fixed.forEach((n, k) => {
+        const r = rect[n.id], pad = padOf(n);
         r.y = Math.max(r.want - r.h / 2, y + pad);
-        y = r.y + r.h + pad + Math.max(30, pairGap(n.id, nodes[k + 1]?.id));
+        y = r.y + r.h + pad + Math.max(30, pairGap(n.id, fixed[k + 1]?.id));
       });
-      const shift = nodes.reduce((acc, n) => acc + (rect[n.id].want - rect[n.id].h / 2 - rect[n.id].y), 0) / nodes.length;
-      nodes.forEach(n => {
+      const shift = fixed.reduce((acc, n) => acc + (rect[n.id].want - rect[n.id].h / 2 - rect[n.id].y), 0) / fixed.length;
+      fixed.forEach(n => {
         rect[n.id].y += shift;
       });
+      const taken = fixed.map(n => [rect[n.id].y - padOf(n) - 30, rect[n.id].y + rect[n.id].h + padOf(n) + 30]);
+      for (const n of loose) {
+        const r = rect[n.id];
+        taken.sort((a, b) => a[0] - b[0]);
+        const gaps = [[-Infinity, taken[0][0]], ...taken.map((t, k) => [t[1], taken[k + 1]?.[0] ?? Infinity])];
+        r.y = gaps
+          .filter(([a, b]) => b - a >= r.h)
+          .map(([a, b]) => clamp(r.want - r.h / 2, a, b - r.h))
+          .reduce((best, v) => (Math.abs(v + r.h / 2 - r.want) < Math.abs(best + r.h / 2 - r.want) ? v : best));
+        taken.push([r.y - 30, r.y + r.h + 30]);
+      }
+      nodes.sort((a, b) => rect[a.id].y - rect[b.id].y);
       edgeX = side > 0 ? Math.max(...nodes.map(n => rect[n.id].x + rect[n.id].w)) : Math.min(...nodes.map(n => rect[n.id].x));
       for (const n of nodes) {
         if (!place[n.id].via) continue;
@@ -520,7 +544,19 @@ export async function buildGeometry(model) {
         label: l.label ? { x: (S.x + faceX) / 2, y: cy + dy } : null,
       });
     } else if (!isComp(l.from) && !isComp(l.to)) {
-      if (l.from === svc.id || l.to === svc.id) {
+      const ext = l.from === svc.id ? l.to : l.to === svc.id ? l.from : null;
+      if (ext && nodeById[ext]?.kind !== 'idp' && rect[ext]) {
+        // A neighbour linked to the box itself: straight to the box's side.
+        const r = rect[ext], left = r.cx < box.cx, y = clamp(r.cy, box.y + 40, box.y2 - 40);
+        const A = { x: left ? r.x2 : r.x, y: r.cy }, B = { x: left ? box.x : box.x2, y };
+        const [from, to] = l.to === svc.id ? [A, B] : [B, A];
+        const k = (to.x - from.x) / 2;
+        edges.push({
+          id: `out${l.i}`, l, inner: false, scale: 1.1, arrow: true, d: `M${from.x},${from.y} C${from.x + k},${from.y} ${to.x - k},${to.y} ${to.x},${to.y}`,
+          tail: [{ x: to.x - Math.sign(k) * 10, y: to.y }, to], source: l.from, target: l.to,
+          label: l.label ? { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 } : null,
+        });
+      } else if (l.from === svc.id || l.to === svc.id) {
         // Auth: the identity provider above the box.
         const r = rect[l.from === svc.id ? l.to : l.from];
         const toBox = l.to === svc.id;

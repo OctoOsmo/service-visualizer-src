@@ -50,7 +50,7 @@ function Particles({ pathRef, d, dirs }) {
 function EdgeLabel({ g, s, u }) {
   const l = g.l;
   return (
-    <g transform={`translate(${g.label.x},${g.label.y}) scale(${u})`} {...(g.inner ? fade(F.innerEdge * s, 7, 10) : fade(F.edge, 6, 9))}>
+    <g transform={`translate(${g.label.x},${g.label.y}) scale(${u})`} {...(g.inner ? fade(F.innerEdge * s, 7, 10) : fade(F.edge, 4, 6))}>
       {/* Labels stop growing past LABEL_MAX px on screen; they shrink around their centre instead. */}
       <g {...capScale(LABEL_MAX / (g.inner ? F.innerEdge * s : F.edge))}>
         <Pill l={l} size={g.inner ? F.innerEdge : F.edge} h={g.inner ? 24 : 26} />

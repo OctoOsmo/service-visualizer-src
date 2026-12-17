@@ -76,14 +76,19 @@ for (const l of m.links.filter(x => x.type === 'auth')) {
 for (const l of m.links.filter(x => x.auth)) {
   const what = `${name(l.from)} → ${name(l.to)}`;
   const dir = byId.get(l.to)?.parent ? 'in' : 'out';
-  if (l.idp && byId.get(l.idp)?.kind !== 'idp') errors.push(`${what}: metadata idp '${l.idp}' is not an idp element`);
+  if (l.scheme && l.idp) errors.push(`${what}: metadata auth '${l.scheme}' and idp '${l.idp}' both set; keep one`);
+  else if (l.scheme) continue;
+  else if (l.idp && byId.get(l.idp)?.kind !== 'idp') errors.push(`${what}: metadata idp '${l.idp}' is not an idp element`);
   else if (l.idp && !idpsBy[dir].has(l.idp)) warnings.push(`${what}: idp '${l.idp}' has no ${dir === 'in' ? `'${l.idp} -[auth]-> service'` : `'service -[auth]-> ${l.idp}'`} link`);
   else if (!l.idp && idpsBy[dir].size > 1) warnings.push(`${what}: ${idpsBy[dir].size} identity providers ${dir === 'in' ? 'check callers' : 'issue tokens'}; name this call's one with metadata { idp '<id>' }`);
 }
+for (const l of m.links.filter(x => x.scheme && !x.auth)) warnings.push(`${name(l.from)} → ${name(l.to)}: metadata auth '${l.scheme}' without #authenticated shows no lock`);
 
 const seen = new Set();
 for (const l of m.links) {
   const what = `${name(l.from)} → ${name(l.to)}`;
+  const other = l.from === svcId ? l.to : l.to === svcId ? l.from : null;
+  if (other && byId.get(other)?.kind !== 'idp') warnings.push(`${what}: links to the service box itself; if a component in the code handles it, point the link at that component`);
   if (!LINK_TYPES.includes(l.type)) errors.push(`${what}: link kind '${l.type}' is not drawn; use -[${LINK_TYPES.join('|')}]->`);
   if (!l.label) warnings.push(`${what}: no title (the arrow label)`);
   else if (l.label.length > 40) warnings.push(`${what}: title longer than 40 chars: '${l.label}'`);

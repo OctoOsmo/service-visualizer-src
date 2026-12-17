@@ -26,8 +26,9 @@ contains and how the service-visualizer viewer reads the LikeC4 model.
 - **Identity providers** (`idp`): one element per provider that really authenticates something: the one that checks
   callers (Azure AD resource server, LDAP / AD form login, Keycloak) gets `idp -[auth]-> service`; the one the service
   takes tokens from for its own outbound calls gets `service -[auth]-> idp`. One provider can do both. Their titles
-  appear on the lock badges and in the legend, so name the real thing: `Active Directory (LDAP)`, `Azure AD`. API keys
-  and basic auth are not an `idp`: mention them in the neighbour's `technology` or the client's details.
+  appear on the lock badges and in the legend, so name the real thing: `Active Directory (LDAP)`, `Azure AD`. Signatures,
+  API keys and basic auth are not an `idp`: tag the call `#authenticated` with `metadata { auth 'HMAC signature' }` (the
+  badge shows that name instead of a provider).
   With more than one provider in a direction (Azure AD for internal calls, Keycloak for partner calls), every
   `#authenticated` call in that direction names its own: `metadata { idp 'keycloak' }` (lint warns otherwise).
 - **Components**: one per meaningful class, grouping small helpers. Pick the kind by role: `controller` (HTTP in),
@@ -88,6 +89,7 @@ contains and how the service-visualizer viewer reads the LikeC4 model.
 | dynamic view `description` | text under the flow title in the panel | optional; for a `#dead` flow, why it never runs |
 | dynamic view step | numbered step in the flow panel | a full sentence; `notes '…'` for failure handling or numbers |
 | relationship `metadata { idp '<id>' }` | provider on the lock badge of an `#authenticated` call | needed only when several providers check callers or issue tokens |
+| relationship `metadata { auth '<scheme>' }` | scheme on the lock badge of an `#authenticated` call | a call checked without an identity provider: `HMAC signature`, `API key` |
 | tag `#dead` | red dashed, `✕ UNUSED` (element, link, flow) | code that exists but never runs; evidence in the description |
 
 Syntax notes: ids are camelCase (no dashes); strings in `'…'`, multi-line in `'''…'''`; a tag goes first inside the

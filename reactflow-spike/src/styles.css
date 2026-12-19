@@ -186,7 +186,16 @@ button:hover { background: #17233d; border-color: #33466b; }
   .legend-body .hint { display: none; }
 }
 
+/* Thin dark scrollbars, as in the IDE's dark theme, kept inside the panel's rounded corners. */
+.panel, .flow-menu { scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; margin: 12px 0; }
+::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #475569; background-clip: padding-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
 /* Inside the IntelliJ plugin: the IDE toolbar replaces the bar, the legend / map / zoom buttons. */
+.ide .glass { background: #0f172a; } /* JCEF draws no backdrop blur: without it the map shows through. */
 .ide .panel, .ide .flow-menu { top: 14px; }
 .ide .legend.collapsed, .ide .minimap.collapsed { display: none; }
 .ide .legend .legend-body .hint { display: none; }
